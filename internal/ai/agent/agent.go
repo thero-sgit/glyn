@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/thero-sgit/glyn/internal/ai/agent/tools"
 	"github.com/thero-sgit/glyn/internal/ai/common"
 	co "github.com/thero-sgit/glyn/internal/common"
 	"github.com/thero-sgit/glyn/internal/config"
-	"github.com/thero-sgit/glyn/internal/ai/agent/tools"
 )
 
 type Agent struct {
@@ -59,7 +59,7 @@ func (a *Agent) Run(
 			return history, err
 		}
 
-		if msg.Role == "tool" {
+		if len(msg.ToolCalls) > 0 {
 			history = *common.PruneAndFit(&history)
 		}
 
@@ -235,8 +235,8 @@ func (a *Agent) executeTools(ctx context.Context, calls []common.ToolCall, event
 			outputs[i] = common.Message{Role: "tool", ToolCallId: call.Id, Content: result}
 			select {
 			case eventsChan <- common.ToolDone{
-				ID: call.Id,
-				Name: call.Function.Name,
+				ID:     call.Id,
+				Name:   call.Function.Name,
 				Result: result,
 			}:
 			case <-ctx.Done():

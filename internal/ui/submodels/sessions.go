@@ -27,10 +27,10 @@ func (s *Sessions) Init() tea.Cmd {
 
 func NewSessionsScreen() tea.Model {
 	s := &Sessions{
-		viewport: viewport.New(0, 0),
+		viewport:   viewport.New(0, 0),
 		projectKey: config.Config.ProjectKey,
 	}
-	
+
 	return s
 }
 
@@ -55,14 +55,14 @@ func (s *Sessions) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if len(s.chats) > 0 {
 				return s, api.GoGetSessionHistory(s.chats[s.cursor].Id)
 			}
-			
+
 			return s, nil
 
 		case "up":
 			if s.cursor > 0 {
 				s.cursor--
 			} else {
-				s.cursor = len(s.chats)-1
+				s.cursor = len(s.chats) - 1
 			}
 
 			return s, nil
@@ -72,7 +72,7 @@ func (s *Sessions) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				s.cursor++
 			} else {
 				s.cursor = 0
-			}		
+			}
 
 			return s, nil
 		}
@@ -88,7 +88,6 @@ func (s *Sessions) View() string {
 		" ",
 		config.Config.SanitizedWd,
 		" · ",
-		library.TokenUsageProgessBar(25.0),
 		library.SubtleStyle.MarginLeft(5).Render("press 'esc' to close"),
 	)
 

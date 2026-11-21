@@ -66,6 +66,7 @@ func (m *Model) inputBox() string {
 	}
 
 	modeLabelButton := zone.Mark("mode-toggle-btn", library.LabelValueBand(config.Config.Mode.Icon, config.Config.Mode.Name, ""))
+	tokenUsageBar := library.TokenUsageMiniBar(m.tokensUsed, m.tokenLimit)
 
 	inpLabels := lipgloss.NewStyle().PaddingLeft(1).Render(
 		lipgloss.JoinHorizontal(
@@ -73,6 +74,7 @@ func (m *Model) inputBox() string {
 			addFileButton,
 			modelLabelBtn+" ",
 			modeLabelButton+" ",
+			tokenUsageBar,
 		),
 	)
 
