@@ -22,7 +22,9 @@ func (r ReadFile) Run(ctx context.Context, args json.RawMessage) (string, error)
 	}
 
 	//
-	abs, err := common.SafePath(r.Root, rArgs.Path)
+	path := strings.TrimSpace(rArgs.Path)
+	path = strings.TrimPrefix(path, "@")
+	abs, err := common.SafePath(r.Root, path)
 	if err != nil {
 		return "", err
 	}

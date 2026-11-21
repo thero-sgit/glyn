@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -292,7 +291,6 @@ func (m *Model) handleEnterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 		if m.fileSelector.SelectedFile != nil {
 			m.textarea.InsertString(" @" + m.fileSelector.SelectedFile.Path)
-			m.textarea.InsertString(fmt.Sprint(m.textarea.Length()))
 			m.textarea.Focus()
 			//
 			m.fileSelector.Focused = false

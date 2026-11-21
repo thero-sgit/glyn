@@ -46,6 +46,8 @@ func (a *Agent) Run(
 	eventsChan chan<- common.Event,
 	wtdc chan<- common.MessageWrapper,
 ) ([]common.Message, error) {
+	history = withSystemPrompt(history)
+
 	for turn := 0; turn < a.maxTurns; turn++ {
 		if err := ctx.Err(); err != nil {
 			return history, err
