@@ -38,14 +38,6 @@ func DoSessionLoadingTick() tea.Cmd {
 	})
 }
 
-type TokenUsageTick struct{}
-
-func DoTokenUsageTick() tea.Cmd {
-	return tea.Tick(time.Second, func(time.Time) tea.Msg {
-		return TokenUsageTick{}
-	})
-}
-
 type TickMsg20 time.Time
 
 func DoTick20() tea.Cmd {

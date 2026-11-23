@@ -6,7 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	zone "github.com/lrstanley/bubblezone"
-	aiCommon "github.com/thero-sgit/glyn/internal/ai/common"
 	"github.com/thero-sgit/glyn/internal/common"
 	"github.com/thero-sgit/glyn/internal/ui/api"
 	"github.com/thero-sgit/glyn/internal/ui/submodels"
@@ -24,8 +23,6 @@ type Model struct {
 	modelsLoading  bool
 	sessionSpinner spinner.Model
 	sessionLoading bool
-	tokensUsed     int
-	tokenLimit     int
 
 	//
 	handler api.Handler
@@ -45,7 +42,6 @@ type Model struct {
 
 func InitialModel() *Model {
 	h := api.NewHandler()
-	tokensUsed, tokenLimit := aiCommon.TokenUsageLastMinute()
 	modelsSpinner := spinner.New()
 	modelsSpinner.Spinner = spinner.Dot
 	sessionSpinner := spinner.New()
@@ -56,8 +52,6 @@ func InitialModel() *Model {
 		modelsSpinner:  modelsSpinner,
 		modelsLoading:  true,
 		sessionSpinner: sessionSpinner,
-		tokensUsed:     tokensUsed,
-		tokenLimit:     tokenLimit,
 		slashCmdCon:    components.NewSelector("Command", "/", "/", "<command>", common.ListCmdMatches),
 		fileSelector:   components.NewFileSelector(),
 		helpScreen:     submodels.NewHelpModel(),
@@ -71,7 +65,7 @@ func InitialModel() *Model {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.handler.HandleGetModels(), api.DoModelsLoadingTick(), api.DoTokenUsageTick())
+	return tea.Batch(m.handler.HandleGetModels(), api.DoModelsLoadingTick())
 }
 
 func (m *Model) Close() error {
@@ -100,10 +94,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case api.SessionLoadingTick:
 		return m.handleSessionLoadingTick()
-
-	case api.TokenUsageTick:
-		m.tokensUsed, m.tokenLimit = aiCommon.TokenUsageLastMinute()
-		return m, api.DoTokenUsageTick()
 
 	case api.TickMsg20:
 		return m.handleTick20(msg)

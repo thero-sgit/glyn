@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/thero-sgit/glyn/internal/ai/agent/tools"
 )
@@ -15,67 +13,6 @@ import (
 type ChatCompletionStream struct {
 	Body   io.ReadCloser
 	Reader *bufio.Reader
-}
-
-type TokenUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
-}
-
-type tokenUsageSample struct {
-	at     time.Time
-	tokens int
-}
-
-var tokenUsageWindow struct {
-	sync.Mutex
-	samples []tokenUsageSample
-	limit   int
-}
-
-func RecordTokenUsage(tokens int) {
-	if tokens <= 0 {
-		return
-	}
-
-	now := time.Now()
-	tokenUsageWindow.Lock()
-	defer tokenUsageWindow.Unlock()
-	tokenUsageWindow.samples = pruneTokenUsage(tokenUsageWindow.samples, now)
-	tokenUsageWindow.samples = append(tokenUsageWindow.samples, tokenUsageSample{at: now, tokens: tokens})
-}
-
-func SetTokenRateLimit(limit int) {
-	if limit <= 0 {
-		return
-	}
-
-	tokenUsageWindow.Lock()
-	tokenUsageWindow.limit = limit
-	tokenUsageWindow.Unlock()
-}
-
-func TokenUsageLastMinute() (used, limit int) {
-	now := time.Now()
-	tokenUsageWindow.Lock()
-	defer tokenUsageWindow.Unlock()
-	tokenUsageWindow.samples = pruneTokenUsage(tokenUsageWindow.samples, now)
-	for _, sample := range tokenUsageWindow.samples {
-		used += sample.tokens
-	}
-	return used, tokenUsageWindow.limit
-}
-
-func pruneTokenUsage(samples []tokenUsageSample, now time.Time) []tokenUsageSample {
-	cutoff := now.Add(-time.Minute)
-	recent := samples[:0]
-	for _, sample := range samples {
-		if sample.at.After(cutoff) {
-			recent = append(recent, sample)
-		}
-	}
-	return recent
 }
 
 func (s *ChatCompletionStream) Close() {
@@ -107,17 +44,10 @@ func (s *ChatCompletionStream) Recv() (GroqStreamChunk, error) {
 	if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 		return GroqStreamChunk{}, err
 	}
-	if chunk.Usage.TotalTokens > 0 {
-		RecordTokenUsage(chunk.Usage.TotalTokens)
-	} else {
-		RecordTokenUsage(chunk.Usage.PromptTokens + chunk.Usage.CompletionTokens)
-	}
-
 	return chunk, nil
 }
 
 type GroqStreamChunk struct {
-	Usage   TokenUsage `json:"usage"`
 	Choices []struct {
 		Delta struct {
 			Content          string     `json:"content"`

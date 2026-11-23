@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,9 +23,6 @@ type StreamRequest struct {
 	ReasoningEffort string           `json:"reasoning_effort,omitempty"`
 	Stream          bool             `json:"stream"`
 	Tools           []map[string]any `json:"tools,omitempty"`
-	StreamOptions   struct {
-		IncludeUsage bool `json:"include_usage"`
-	} `json:"stream_options,omitempty"`
 }
 
 type groq struct {
@@ -42,7 +38,6 @@ func newGroq() *groq {
 }
 
 func (g groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequest) (*common.ChatCompletionStream, error) {
-	reqBody.StreamOptions.IncludeUsage = true
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
 		return &common.ChatCompletionStream{}, err
@@ -63,7 +58,6 @@ func (g groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequ
 		}
 
 		if resp.StatusCode == http.StatusTooManyRequests {
-			common.SetTokenRateLimit(parseTokenLimit(resp.Header.Get("x-ratelimit-limit-tokens")))
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			if err := waitForRateLimitReset(ctx, resp.Header.Get("x-ratelimit-reset-tokens")); err != nil {
@@ -77,18 +71,12 @@ func (g groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequ
 			resp.Body.Close()
 			return &common.ChatCompletionStream{}, fmt.Errorf("API Error (%d): %s", resp.StatusCode, string(body))
 		}
-		common.SetTokenRateLimit(parseTokenLimit(resp.Header.Get("x-ratelimit-limit-tokens")))
 
 		return &common.ChatCompletionStream{
 			Body:   resp.Body,
 			Reader: bufio.NewReader(resp.Body),
 		}, nil
 	}
-}
-
-func parseTokenLimit(value string) int {
-	limit, _ := strconv.Atoi(strings.TrimSpace(value))
-	return limit
 }
 
 func waitForRateLimitReset(ctx context.Context, reset string) error {

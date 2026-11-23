@@ -1,9 +1,6 @@
 package library
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/lipgloss"
 	zone "github.com/lrstanley/bubblezone"
@@ -115,59 +112,6 @@ func LabelValueBand(label, value, secondaryValue string) string {
 		Render(joined)
 
 	return output
-}
-
-func TokenUsageProgessBar(usage float32) string {
-	widthAdj := 25
-	usageBars := int(usage * (float32(widthAdj) / 100))
-
-	var filled string
-
-	for i := 0; i < usageBars; i++ {
-		filled += "■ "
-	}
-
-	var unFilled string
-
-	for i := 0; i < widthAdj-usageBars; i++ {
-		unFilled += "□ "
-	}
-
-	filled = lipgloss.NewStyle().Foreground(AccentColor).Render(filled)
-	unFilled = lipgloss.NewStyle().Foreground(lipgloss.Color("#808080")).Render(unFilled)
-
-	return lipgloss.NewStyle().
-		AlignHorizontal(lipgloss.Center).
-		Render(filled + unFilled + fmt.Sprintf(" [%f%s] ", usage, "%"))
-}
-
-func TokenUsageMiniBar(used, limit int) string {
-	const width = 8
-	filledCount := 0
-	if limit > 0 {
-		filledCount = min(width, used*width/limit)
-		if used > 0 && filledCount == 0 {
-			filledCount = 1
-		}
-	}
-
-	filled := strings.Repeat("■ ", filledCount)
-	unfilled := strings.Repeat("□ ", width-filledCount)
-	bar := lipgloss.NewStyle().Foreground(AccentColor).Render(filled) +
-		lipgloss.NewStyle().Foreground(lipgloss.Color("#808080")).Render(unfilled)
-
-	usageLabel := formatTokenCount(used)
-	if limit > 0 {
-		usageLabel += "/" + formatTokenCount(limit)
-	}
-	return bar + " " + usageLabel + " TPM"
-}
-
-func formatTokenCount(tokens int) string {
-	if tokens >= 1000 {
-		return fmt.Sprintf("%.1fk", float64(tokens)/1000)
-	}
-	return fmt.Sprintf("%d", tokens)
 }
 
 func RetryButton(zoneID string) string {
