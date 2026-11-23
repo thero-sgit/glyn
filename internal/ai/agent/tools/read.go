@@ -9,10 +9,17 @@ import (
 	"strings"
 
 	"github.com/thero-sgit/glyn/internal/common"
+	"github.com/thero-sgit/glyn/internal/config"
 )
 
 type ReadFile struct {
 	Root string
+}
+
+func ReadFileTool() ReadFile {
+	return ReadFile{
+		Root: config.Config.WorkingDir,
+	}
 }
 
 func (r ReadFile) Run(ctx context.Context, args json.RawMessage) (string, error) {
@@ -119,7 +126,6 @@ func (r ReadFile) Schema() map[string]any {
 func (r ReadFile) Name() string { return "read_file" }
 
 // ---
-
 type readArgs struct {
 	Path   string `json:"path"`
 	Offset int    `json:"offset"`

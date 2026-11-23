@@ -10,7 +10,7 @@ History is pruned: old read_file results become excerpts and old web_search resu
 
 An @filename in a user message is UI mention syntax. In read_file.path, use the workspace-relative path without @.
 
-Keep responses brief and useful. Tool names and parameters are defined by their schemas.`
+Be very brief: answer directly, avoid repeating the request, and omit explanations unless useful. Tool names and parameters are defined by their schemas.`
 
 func withSystemPrompt(history []common.Message) []common.Message {
 	if len(history) > 0 && history[0].Role == "system" {

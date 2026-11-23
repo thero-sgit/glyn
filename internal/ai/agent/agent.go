@@ -13,7 +13,6 @@ import (
 	"github.com/thero-sgit/glyn/internal/ai/agent/tools"
 	"github.com/thero-sgit/glyn/internal/ai/common"
 	co "github.com/thero-sgit/glyn/internal/common"
-	"github.com/thero-sgit/glyn/internal/config"
 )
 
 type Agent struct {
@@ -24,9 +23,7 @@ type Agent struct {
 
 func NewAgent(role string, maxTurns int) Agent {
 	tools := map[string]tools.Tool{
-		"read_file": tools.ReadFile{
-			Root: config.Config.WorkingDir,
-		},
+		"read_file": tools.ReadFileTool(),
 		"web_search": tools.WebSearchTool(),
 	}
 
