@@ -22,7 +22,7 @@ type Pacer struct {
 	entries []*entry
 }
 
-func New(limit int) *Pacer {
+func NewPacer(limit int) *Pacer {
 	return &Pacer {
 		limit: limit,
 		window: time.Minute,
