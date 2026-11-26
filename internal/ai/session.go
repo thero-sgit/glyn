@@ -156,8 +156,12 @@ func (s *Session) NewPrompt(message string, c chan common.Chunk, errChan chan er
 		requestCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 
-		h, err := s.agent.Run(requestCtx, s.groq.handlePrompt, h, now, c, eventsChan, s.msgToDiscChan)
+		h, err := s.agent.Run(requestCtx, s.groq.handlePrompt, s.groq.onStreamFinish, h, now, c, eventsChan, s.msgToDiscChan)
 		if err != nil {
+			if errors.Is(err, ErrReqTooLarge) {
+				// TO-DO: summarize history
+				return
+			}
 			s.handleError(err, errChan)
 			return
 		}

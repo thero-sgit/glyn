@@ -36,7 +36,7 @@ func text(s string) int {
 	return int(math.Ceil(n))
 }
 
-func JsonTokens(v any) int {
+func JsonTokens(v []map[string]any) int {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return 0
@@ -55,14 +55,17 @@ func messages(msgs []common.Message) int {
 	return total
 }
 
-func RequestTokens(system string, toolTokens int, msgs []common.Message) int {
-	return perMessage + text(system) + toolTokens + messages(msgs)
+func RequestTokens(toolTokens int, msgs []common.Message) int {
+	return perMessage + toolTokens + messages(msgs)
 }
 
 
 type Estimator struct {
 	mu 	  sync.Mutex
 	ratio float64
+
+	//
+	currRaw int
 }
 
 func NewEstimator() *Estimator {
@@ -74,14 +77,15 @@ func NewEstimator() *Estimator {
 func (e *Estimator) Adjust(raw int) int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.currRaw = raw
 	return int(math.Ceil(float64(raw) * e.ratio))
 }
 
-func (e *Estimator) Observe(raw, actual int) {
-	if raw <= 0 || actual <= 0 {
+func (e *Estimator) Observe(actual int) {
+	if e.currRaw <= 0 || actual <= 0 {
 		return
 	}
-	r := float64(actual) / float64(raw)
+	r := float64(actual) / float64(e.currRaw)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ratio = 0.7 * e.ratio + 0.3 * r

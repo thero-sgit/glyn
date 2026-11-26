@@ -28,22 +28,42 @@ type StreamRequest struct {
 type groq struct {
 	url    string
 	apiKey string
+
+	//
+	estimator *Estimator
+	pacer *Pacer
+	max_output_length int
+
+	//
+	reservation *Reservation
 }
 
 func newGroq() *groq {
 	return &groq{
 		url:    "https://api.groq.com/openai/v1",
 		apiKey: config.Config.GroqApiKey,
+		estimator: NewEstimator(),
+		pacer: NewPacer(7000),
+		max_output_length: 2000,
 	}
+}
+
+func (q groq) onStreamFinish(promptTokens, completionTokens, remainingHeader int) {
+	q.reservation.Commit(promptTokens + completionTokens)
+	q.pacer.Observe(remainingHeader)
+	q.estimator.Observe(promptTokens)
 }
 
 func (g groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequest) (*common.ChatCompletionStream, error) {
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
 		return &common.ChatCompletionStream{}, err
-	}
+	}	
 
 	for {
+		raw := RequestTokens(JsonTokens(reqBody.Tools), reqBody.Messages)
+		estimate := g.estimator.Adjust(raw)
+
 		req, err := http.NewRequestWithContext(ctx, "POST", g.url+"/chat/completions", bytes.NewReader(jsonData))
 		if err != nil {
 			return &common.ChatCompletionStream{}, err
@@ -52,16 +72,27 @@ func (g groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequ
 		req.Header.Set("Authorization", "Bearer "+g.apiKey)
 		req.Header.Set("Content-Type", "application/json")
 
+		g.reservation, err = g.pacer.Aquire(ctx, estimate + g.max_output_length, func(d time.Duration) {
+			// TO-DO update ui status
+		})
+		if err != nil {
+			return &common.ChatCompletionStream{}, err
+		}
+
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return &common.ChatCompletionStream{}, err
 		}
 
+		// TO-DO: pacer.SetLimit(int(resp.Header.Get("x-ratelimit-limit-tokens")))
+
 		if resp.StatusCode == http.StatusTooManyRequests {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
+			g.reservation.Cancel()
+			g.pacer.Observe(0)
 			if err := waitForRateLimitReset(ctx, resp.Header.Get("x-ratelimit-reset-tokens")); err != nil {
-				return &common.ChatCompletionStream{}, fmt.Errorf("waiting to retry rate-limited completion: %w", err)
+				return &common.ChatCompletionStream{}, ErrReqTooLarge
 			}
 			continue
 		}

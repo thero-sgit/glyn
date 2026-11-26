@@ -37,6 +37,7 @@ func NewAgent(role string, maxTurns int) Agent {
 func (a *Agent) Run(
 	ctx context.Context,
 	streamFunc func(ctx context.Context, a *Agent, messages []common.Message) (common.ChatCompletionStream, error),
+	onStreamFinish func(p, c, r int),
 	history []common.Message,
 	messageTs string,
 	c chan common.Chunk,
@@ -50,7 +51,7 @@ func (a *Agent) Run(
 			return history, err
 		}
 
-		msg, finish, err := a.streamTurn(ctx, streamFunc, history, c, wtdc, messageTs)
+		msg, finish, err := a.streamTurn(ctx, streamFunc, onStreamFinish, history, c, wtdc, messageTs)
 		now := time.Now().Format(co.TsFormat)
 		if err != nil {
 			return history, err
@@ -90,6 +91,7 @@ func (a *Agent) Run(
 func (a *Agent) streamTurn(
 	ctx context.Context,
 	streamFunc func(ctx context.Context, a *Agent, messages []common.Message) (common.ChatCompletionStream, error),
+	onStreamFinish func(p, c, r int),
 	history []common.Message,
 	c chan common.Chunk,
 	wtdc chan<- common.MessageWrapper,
@@ -174,6 +176,8 @@ func (a *Agent) streamTurn(
 				if err := sendChunk(ctx, c, common.Chunk{EOS: true}); err != nil {
 					return common.Message{}, "", err
 				}
+
+				onStreamFinish(0, 0, 0) // TO-DO: fill values
 			}
 			break
 		}
