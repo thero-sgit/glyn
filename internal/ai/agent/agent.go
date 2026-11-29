@@ -23,7 +23,7 @@ type Agent struct {
 
 func NewAgent(role string, maxTurns int) Agent {
 	tools := map[string]tools.Tool{
-		"read_file": tools.ReadFileTool(),
+		"read_file":  tools.ReadFileTool(),
 		"web_search": tools.WebSearchTool(),
 	}
 
@@ -37,7 +37,7 @@ func NewAgent(role string, maxTurns int) Agent {
 func (a *Agent) Run(
 	ctx context.Context,
 	streamFunc func(ctx context.Context, a *Agent, messages []common.Message) (common.ChatCompletionStream, error),
-	onStreamFinish func(p, c, r int),
+	onStreamFinish func(p, c int),
 	history []common.Message,
 	messageTs string,
 	c chan common.Chunk,
@@ -91,7 +91,7 @@ func (a *Agent) Run(
 func (a *Agent) streamTurn(
 	ctx context.Context,
 	streamFunc func(ctx context.Context, a *Agent, messages []common.Message) (common.ChatCompletionStream, error),
-	onStreamFinish func(p, c, r int),
+	onStreamFinish func(p, c int),
 	history []common.Message,
 	c chan common.Chunk,
 	wtdc chan<- common.MessageWrapper,
@@ -114,10 +114,16 @@ func (a *Agent) streamTurn(
 	var text strings.Builder
 	var calls []common.ToolCall
 	var finish string
+	var lastUsage *common.GroqUsage
+	streamFinishReported := false
 
 	for {
 		select {
 		case <-ctx.Done():
+			if !streamFinishReported {
+				onStreamFinish(0, 0)
+				streamFinishReported = true
+			}
 			return common.Message{Role: "assistant", Content: text.String(), ToolCalls: calls}, finish, nil
 		default:
 		}
@@ -125,9 +131,25 @@ func (a *Agent) streamTurn(
 		chunk, err := stream.Recv()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
+				if !streamFinishReported {
+					if lastUsage != nil {
+						onStreamFinish(lastUsage.PromptTokens, lastUsage.TotalTokens)
+					} else {
+						onStreamFinish(0, 0)
+					}
+					streamFinishReported = true
+				}
 				break
 			}
+			if !streamFinishReported {
+				onStreamFinish(0, 0)
+				streamFinishReported = true
+			}
 			return common.Message{}, "", err
+		}
+
+		if usage := chunk.GetUsage(); usage != nil {
+			lastUsage = usage
 		}
 
 		if len(chunk.Choices) == 0 {
@@ -148,6 +170,16 @@ func (a *Agent) streamTurn(
 
 		content := delta.Content
 		if content != "" {
+			if content == "[DONE]" {
+				if lastUsage != nil {
+					onStreamFinish(lastUsage.PromptTokens, lastUsage.TotalTokens)
+				} else {
+					onStreamFinish(0, 0)
+				}
+				streamFinishReported = true
+				break
+			}
+
 			if err := sendChunk(ctx, c, common.Chunk{Data: content}); err != nil {
 				return common.Message{}, "", err
 			}
@@ -176,10 +208,15 @@ func (a *Agent) streamTurn(
 				if err := sendChunk(ctx, c, common.Chunk{EOS: true}); err != nil {
 					return common.Message{}, "", err
 				}
-
-				onStreamFinish(0, 0, 0) // TO-DO: fill values
+				if !streamFinishReported {
+					if lastUsage != nil {
+						onStreamFinish(lastUsage.PromptTokens, lastUsage.TotalTokens)
+					} else {
+						onStreamFinish(0, 0)
+					}
+					streamFinishReported = true
+				}
 			}
-			break
 		}
 	}
 

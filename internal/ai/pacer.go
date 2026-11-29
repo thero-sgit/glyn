@@ -11,36 +11,63 @@ var ErrReqTooLarge = errors.New("request exceeds TPM limit")
 var minWait = 50 * time.Millisecond
 
 type entry struct {
-	at 	   time.Time
+	at     time.Time
 	tokens int
 }
 
 type Pacer struct {
-	mu      sync.Mutex
-	limit   int
-	window  time.Duration
-	entries []*entry
+	mu        sync.Mutex
+	limit     int
+	Remaining int
+	window    time.Duration
+	entries   []*entry
 }
 
 func NewPacer(limit int) *Pacer {
-	return &Pacer {
-		limit: limit,
-		window: time.Minute,
+	return &Pacer{
+		limit:     limit,
+		Remaining: limit,
+		window:    time.Minute,
 	}
 }
 
 func (p *Pacer) SetLimit(limit int) {
+	if limit < 0 {
+		limit = 0
+	}
 	p.mu.Lock()
 	p.limit = limit
 	p.mu.Unlock()
 }
 
+func (p *Pacer) SetRemaining(remaining int) {
+	if remaining < 0 {
+		remaining = 0
+	}
+	p.mu.Lock()
+	if remaining > p.limit {
+		remaining = p.limit
+	}
+	p.Remaining = remaining
+	p.mu.Unlock()
+}
+
+func (p *Pacer) GetRemaining() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.Remaining
+}
+
 func (p *Pacer) pruneLocked(now time.Time) {
 	cut := now.Add(-p.window)
-	i := 0 
+	i := 0
 	for {
-		if i >= len(p.entries) { break }
-		if p.entries[i].at.After(cut) { break }
+		if i >= len(p.entries) {
+			break
+		}
+		if p.entries[i].at.After(cut) {
+			break
+		}
 		i++
 	}
 	p.entries = p.entries[i:]
@@ -68,11 +95,15 @@ func (p *Pacer) Limit() int {
 }
 
 type Reservation struct {
-	p *Pacer
-	e *entry
+	p         *Pacer
+	e         *entry
+	committed bool
 }
 
 func (p *Pacer) Aquire(ctx context.Context, tokens int, onWait func(time.Duration)) (*Reservation, error) {
+	if tokens < 0 {
+		tokens = 0
+	}
 	for {
 		p.mu.Lock()
 		now := time.Now()
@@ -84,10 +115,10 @@ func (p *Pacer) Aquire(ctx context.Context, tokens int, onWait func(time.Duratio
 		}
 
 		used := p.usedLocked()
-		if used + tokens <= p.limit {
+		if used+tokens <= p.limit {
 			e := &entry{
-				at:now,
-				tokens:tokens,
+				at:     now,
+				tokens: tokens,
 			}
 			p.entries = append(p.entries, e)
 			p.mu.Unlock()
@@ -107,6 +138,7 @@ func (p *Pacer) Aquire(ctx context.Context, tokens int, onWait func(time.Duratio
 				break
 			}
 		}
+
 		p.mu.Unlock()
 
 		if wait < minWait {
@@ -126,13 +158,24 @@ func (p *Pacer) Aquire(ctx context.Context, tokens int, onWait func(time.Duratio
 	}
 }
 
+func (p *Pacer) Acquire(ctx context.Context, tokens int, onWait func(time.Duration)) (*Reservation, error) {
+	return p.Aquire(ctx, tokens, onWait)
+}
+
 func (r *Reservation) Commit(actual int) {
+	if r == nil || r.p == nil || r.e == nil {
+		return
+	}
 	if actual < 0 {
 		actual = 0
 	}
 	r.p.mu.Lock()
+	defer r.p.mu.Unlock()
+	if r.committed {
+		return
+	}
 	r.e.tokens = actual
-	r.p.mu.Unlock()
+	r.committed = true
 }
 
 func (r *Reservation) Cancel() {
@@ -148,7 +191,7 @@ func (p *Pacer) Observe(remaining int) {
 		p.entries = append(
 			p.entries,
 			&entry{
-				at: now,
+				at:     now,
 				tokens: gap,
 			},
 		)

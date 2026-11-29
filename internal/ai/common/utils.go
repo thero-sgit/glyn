@@ -37,7 +37,11 @@ func (s *ChatCompletionStream) Recv() (GroqStreamChunk, error) {
 	data := strings.TrimPrefix(line, "data: ")
 
 	if data == "[DONE]" {
-		return GroqStreamChunk{}, nil
+		var chunk GroqStreamChunk
+		if err := json.Unmarshal([]byte(`{"choices":[{"delta":{"content":"[DONE]"}}]}`), &chunk); err != nil {
+			return GroqStreamChunk{}, err
+		}
+		return chunk, nil
 	}
 
 	var chunk GroqStreamChunk
@@ -45,6 +49,12 @@ func (s *ChatCompletionStream) Recv() (GroqStreamChunk, error) {
 		return GroqStreamChunk{}, err
 	}
 	return chunk, nil
+}
+
+type GroqUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
 }
 
 type GroqStreamChunk struct {
@@ -57,6 +67,21 @@ type GroqStreamChunk struct {
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
+	Usage *GroqUsage `json:"usage,omitempty"`
+	XGroq *struct {
+		Usage *GroqUsage `json:"usage,omitempty"`
+	} `json:"x_groq,omitempty"`
+}
+
+func (c GroqStreamChunk) GetUsage() *GroqUsage {
+	if c.Usage != nil {
+		return c.Usage
+	}
+	if c.XGroq != nil {
+		return c.XGroq.Usage
+	}
+
+	return nil
 }
 
 type ToolCall struct {

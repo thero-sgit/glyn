@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,8 +31,8 @@ type groq struct {
 	apiKey string
 
 	//
-	estimator *Estimator
-	pacer *Pacer
+	estimator         *Estimator
+	pacer             *Pacer
 	max_output_length int
 
 	//
@@ -40,25 +41,27 @@ type groq struct {
 
 func newGroq() *groq {
 	return &groq{
-		url:    "https://api.groq.com/openai/v1",
-		apiKey: config.Config.GroqApiKey,
-		estimator: NewEstimator(),
-		pacer: NewPacer(7000),
+		url:               "https://api.groq.com/openai/v1",
+		apiKey:            config.Config.GroqApiKey,
+		estimator:         NewEstimator(),
+		pacer:             NewPacer(7000),
 		max_output_length: 2000,
 	}
 }
 
-func (q groq) onStreamFinish(promptTokens, completionTokens, remainingHeader int) {
-	q.reservation.Commit(promptTokens + completionTokens)
-	q.pacer.Observe(remainingHeader)
+func (q *groq) onStreamFinish(promptTokens, totalTokens int) {
+	if q.reservation != nil {
+		q.reservation.Commit(totalTokens)
+	}
+	q.pacer.Observe(q.pacer.GetRemaining())
 	q.estimator.Observe(promptTokens)
 }
 
-func (g groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequest) (*common.ChatCompletionStream, error) {
+func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequest) (*common.ChatCompletionStream, error) {
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
 		return &common.ChatCompletionStream{}, err
-	}	
+	}
 
 	for {
 		raw := RequestTokens(JsonTokens(reqBody.Tools), reqBody.Messages)
@@ -72,7 +75,7 @@ func (g groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequ
 		req.Header.Set("Authorization", "Bearer "+g.apiKey)
 		req.Header.Set("Content-Type", "application/json")
 
-		g.reservation, err = g.pacer.Aquire(ctx, estimate + g.max_output_length, func(d time.Duration) {
+		g.reservation, err = g.pacer.Acquire(ctx, estimate+g.max_output_length, func(d time.Duration) {
 			// TO-DO update ui status
 		})
 		if err != nil {
@@ -81,10 +84,17 @@ func (g groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequ
 
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
+			g.reservation.Cancel()
 			return &common.ChatCompletionStream{}, err
 		}
 
-		// TO-DO: pacer.SetLimit(int(resp.Header.Get("x-ratelimit-limit-tokens")))
+		if n, err := strconv.Atoi(resp.Header.Get("x-ratelimit-limit-tokens")); err == nil {
+			g.pacer.SetLimit(n)
+		}
+
+		if n, err := strconv.Atoi(resp.Header.Get("x-ratelimit-remaining-tokens")); err == nil {
+			g.pacer.SetRemaining(n)
+		}
 
 		if resp.StatusCode == http.StatusTooManyRequests {
 			io.Copy(io.Discard, resp.Body)
@@ -100,6 +110,7 @@ func (g groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequ
 		if resp.StatusCode != http.StatusOK {
 			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
+			g.reservation.Cancel()
 			return &common.ChatCompletionStream{}, fmt.Errorf("API Error (%d): %s", resp.StatusCode, string(body))
 		}
 
@@ -127,7 +138,7 @@ func waitForRateLimitReset(ctx context.Context, reset string) error {
 	}
 }
 
-func (g groq) handlePrompt(ctx context.Context, a *agent.Agent, messages []common.Message) (common.ChatCompletionStream, error) {
+func (g *groq) handlePrompt(ctx context.Context, a *agent.Agent, messages []common.Message) (common.ChatCompletionStream, error) {
 	req := StreamRequest{
 		Model:           config.Config.Model.Name,
 		Messages:        messages,

@@ -22,7 +22,7 @@ func text(s string) int {
 
 	var word, pucnt, other int
 	for _, r := range s {
-		switch{
+		switch {
 		case r > 127:
 			other++
 		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' || r == '\n':
@@ -59,9 +59,8 @@ func RequestTokens(toolTokens int, msgs []common.Message) int {
 	return perMessage + toolTokens + messages(msgs)
 }
 
-
 type Estimator struct {
-	mu 	  sync.Mutex
+	mu    sync.Mutex
 	ratio float64
 
 	//
@@ -78,16 +77,18 @@ func (e *Estimator) Adjust(raw int) int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.currRaw = raw
-	return int(math.Ceil(float64(raw) * e.ratio))
+	estimate := float64(raw) * e.ratio
+	return int(math.Ceil(estimate - 1e-9))
 }
 
 func (e *Estimator) Observe(actual int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.currRaw <= 0 || actual <= 0 {
 		return
 	}
 	r := float64(actual) / float64(e.currRaw)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.ratio = 0.7 * e.ratio + 0.3 * r
+	e.ratio = 0.7*e.ratio + 0.3*r
 	e.ratio = math.Min(math.Max(e.ratio, 0.5), 2.0)
+	e.currRaw = 0
 }
