@@ -139,6 +139,14 @@ func waitForRateLimitReset(ctx context.Context, reset string) error {
 }
 
 func (g *groq) handlePrompt(ctx context.Context, a *agent.Agent, messages []common.Message) (common.ChatCompletionStream, error) {
+	raw := RequestTokens(JsonTokens(a.ToolSchemas()), messages)
+	estimate := g.estimator.Adjust(raw) + g.max_output_length
+	projected := g.pacer.Used() + estimate
+
+	if HowSum(projected, g.pacer.Limit()) != Keep {
+		common.PruneAndFit(&messages)
+	}
+
 	req := StreamRequest{
 		Model:           config.Config.Model.Name,
 		Messages:        messages,

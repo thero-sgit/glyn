@@ -57,10 +57,6 @@ func (a *Agent) Run(
 			return history, err
 		}
 
-		if len(msg.ToolCalls) > 0 {
-			history = *common.PruneAndFit(&history)
-		}
-
 		history = append(history, msg)
 		persistMessage(ctx, wtdc, common.MessageWrapper{Msg: msg, Time: now})
 

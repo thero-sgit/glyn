@@ -92,3 +92,30 @@ func (e *Estimator) Observe(actual int) {
 	e.ratio = math.Min(math.Max(e.ratio, 0.5), 2.0)
 	e.currRaw = 0
 }
+
+type SumAggression int
+
+const (
+	Keep SumAggression = iota
+	Soft
+	Hard
+)
+
+func HowSum(tokens, limit int) SumAggression {
+	if limit <= 0 {
+		return Keep
+	}
+
+	prc := (float64(tokens) / float64(limit)) * 100
+
+	switch {
+	case prc >= 75.0:
+		return Hard
+
+	case prc >= 60.0:
+		return Soft
+
+	default:
+		return Keep
+	}
+}

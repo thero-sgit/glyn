@@ -141,8 +141,6 @@ func (s *Session) NewPrompt(message string, c chan common.Chunk, errChan chan er
 		Content: message,
 	})
 
-	h = *common.PruneAndFit(&h)
-
 	s.setErrorChannel(errChan)
 	now := time.Now().Format(co.TsFormat)
 
@@ -158,15 +156,15 @@ func (s *Session) NewPrompt(message string, c chan common.Chunk, errChan chan er
 
 		h, err := s.agent.Run(requestCtx, s.groq.handlePrompt, s.groq.onStreamFinish, h, now, c, eventsChan, s.msgToDiscChan)
 		if err != nil {
-			if errors.Is(err, ErrReqTooLarge) {
-				// TO-DO: summarize history
-				return
-			}
 			s.handleError(err, errChan)
 			return
 		}
 		s.History = h
 	}()
+}
+
+func (s *Session) summarize(msgs []common.Message) []common.Message {
+	return []common.Message{}
 }
 
 func (s *Session) ReadSessions() ([]persistence.ChatSession, error) {
