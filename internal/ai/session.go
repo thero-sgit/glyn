@@ -3,9 +3,11 @@ package ai
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -136,7 +138,8 @@ func (s *Session) NewPrompt(message string, c chan common.Chunk, errChan chan er
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 
-	h := append(s.History, common.Message{
+	h := append([]common.Message{}, s.History...)
+	h = append(h, common.Message{
 		Role:    "user",
 		Content: message,
 	})
@@ -154,6 +157,21 @@ func (s *Session) NewPrompt(message string, c chan common.Chunk, errChan chan er
 		requestCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 
+		raw := RequestTokens(JsonTokens(s.agent.ToolSchemas()), h)
+		estimate := s.groq.estimator.Adjust(raw) + s.groq.max_output_length
+		projected := s.groq.pacer.Used() + estimate
+		if HowSum(projected, s.groq.pacer.Limit()) == Hard && len(s.History) > 0 {
+			summary, err := s.summarize(requestCtx, s.History)
+			if err != nil {
+				s.handleError(err, errChan)
+				return
+			}
+			h = append(summary, common.Message{
+				Role:    "user",
+				Content: message,
+			})
+		}
+
 		h, err := s.agent.Run(requestCtx, s.groq.handlePrompt, s.groq.onStreamFinish, h, now, c, eventsChan, s.msgToDiscChan)
 		if err != nil {
 			s.handleError(err, errChan)
@@ -163,8 +181,222 @@ func (s *Session) NewPrompt(message string, c chan common.Chunk, errChan chan er
 	}()
 }
 
-func (s *Session) summarize(msgs []common.Message) []common.Message {
-	return []common.Message{}
+const summaryTemplate = `Goal:
+Decisions:
+Files and paths:
+Findings:
+Errors and fixes:
+Open tasks:
+User constraints:`
+
+var summarySections = []string{
+	"Goal:",
+	"Decisions:",
+	"Files and paths:",
+	"Findings:",
+	"Errors and fixes:",
+	"Open tasks:",
+	"User constraints:",
+}
+
+const summaryModelPrompt = "Merge the previous summary with the newly aged-out conversation turns. " +
+	"Drop resolved items and repeated details. Preserve requirements, decisions, constraints, file paths, unresolved tasks, and relevant findings. " +
+	"Do not include tool results unless they contain a decision or finding. " +
+	"Be brief and keep the entire summary at or below 400 estimated tokens. " +
+	"Return exactly this template, with concise text in each section:\n" +
+	summaryTemplate
+
+func splitForSummarization(msgs []common.Message, retained int) (string, []common.Message, []common.Message) {
+	var previousSummary string
+	visible := make([]common.Message, 0, len(msgs))
+
+	for _, msg := range msgs {
+		if msg.Role == "system" || msg.Role == "tool" {
+			continue
+		}
+
+		if msg.Role == "assistant" {
+			if summary, ok := extractConversationSummary(msg.Content); ok {
+				previousSummary = summary
+				continue
+			}
+		}
+		visible = append(visible, msg)
+	}
+
+	tailStart := len(visible) - retained
+	if tailStart < 0 {
+		tailStart = 0
+	}
+
+	ageOut := append([]common.Message{}, visible[:tailStart]...)
+	tail := append([]common.Message{}, visible[tailStart:]...)
+	return previousSummary, ageOut, tail
+}
+
+func extractConversationSummary(content string) (string, bool) {
+	const startTag = "<conversation_summary>"
+	const endTag = "</conversation_summary>"
+	start := strings.Index(content, startTag)
+	if start < 0 {
+		return "", false
+	}
+	start += len(startTag)
+	end := strings.Index(content[start:], endTag)
+	if end < 0 {
+		return "", false
+	}
+	return strings.TrimSpace(content[start : start+end]), true
+}
+
+func serializeAgeOut(msgs []common.Message) string {
+	var out strings.Builder
+	for _, msg := range msgs {
+		out.WriteString(msg.Role)
+		out.WriteString(": ")
+		out.WriteString(strings.TrimSpace(msg.Content))
+		out.WriteByte('\n')
+		for _, call := range msg.ToolCalls {
+			fmt.Fprintf(&out, "tool call: %s(%s)\n", call.Function.Name, call.Function.Arguments)
+		}
+	}
+	return strings.TrimSpace(out.String())
+}
+
+func fitSummaryTemplate(content string) string {
+	values := make([]string, len(summarySections))
+	for i, heading := range summarySections {
+		start := strings.Index(content, heading)
+		if start < 0 {
+			continue
+		}
+		start += len(heading)
+		end := len(content)
+		for _, next := range summarySections[i+1:] {
+			if pos := strings.Index(content[start:], next); pos >= 0 {
+				end = start + pos
+				break
+			}
+		}
+		values[i] = strings.TrimSpace(content[start:end])
+	}
+
+	for i, value := range values {
+		if value == "" {
+			values[i] = "- None"
+		} else {
+			values[i] = "- " + strings.ReplaceAll(strings.TrimSpace(value), "\n", "\n  ")
+		}
+	}
+
+	var block strings.Builder
+	for i, heading := range summarySections {
+		fmt.Fprintf(&block, "%s\n%s\n", heading, values[i])
+	}
+
+	summary := strings.TrimSpace(block.String())
+	for i := len(values) - 1; i >= 0 && text("<conversation_summary>\n"+summary+"\n</conversation_summary>") > 400; i-- {
+		for text("<conversation_summary>\n"+summary+"\n</conversation_summary>") > 400 && len([]rune(values[i])) > 2 {
+			runes := []rune(values[i])
+			values[i] = string(runes[:len(runes)-1])
+		}
+		block.Reset()
+		for j, heading := range summarySections {
+			fmt.Fprintf(&block, "%s\n%s\n", heading, values[j])
+		}
+		summary = strings.TrimSpace(block.String())
+	}
+
+	return summary
+}
+
+func (s *Session) summarize(ctx context.Context, msgs []common.Message) ([]common.Message, error) {
+	if len(msgs) == 0 {
+		return msgs, nil
+	}
+
+	summaryCtx, cancelSummary := context.WithCancel(ctx)
+	defer cancelSummary()
+
+	const retainedMessages = 6
+
+	previousSummary, ageOut, tail := splitForSummarization(msgs, retainedMessages)
+	summaryMessages := []common.Message{{
+		Role:    "system",
+		Content: summaryModelPrompt,
+	}}
+	summaryMessages = append(summaryMessages, common.Message{
+		Role:    "user",
+		Content: "Previous summary:\n" + previousSummary + "\n\nNewly aged-out turns:\n" + serializeAgeOut(ageOut),
+	})
+
+	req := StreamRequest{
+		Model:           "openai/gpt-oss-20b",
+		Messages:        summaryMessages,
+		ReasoningFormat: "parsed",
+		Stream:          true,
+	}
+
+	stream, err := s.groq.CreateChatCompletionStream(summaryCtx, req)
+	if err != nil {
+		return nil, fmt.Errorf("summarization completion failed: %w", err)
+	}
+	defer stream.Close()
+
+	const idleTimeout = 15 * time.Second
+	timer := time.AfterFunc(idleTimeout, func() {
+		cancelSummary()
+	})
+	defer timer.Stop()
+
+	var summary strings.Builder
+	var lastUsage *common.GroqUsage
+	streamFinishReported := false
+
+	for {
+		response, err := stream.Recv()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if !streamFinishReported {
+					if lastUsage != nil {
+						s.groq.onStreamFinish(lastUsage.PromptTokens, lastUsage.TotalTokens)
+					} else {
+						s.groq.onStreamFinish(0, 0)
+					}
+				}
+				break
+			}
+			if !streamFinishReported {
+				s.groq.onStreamFinish(0, 0)
+			}
+			return nil, err
+		}
+
+		if usage := response.GetUsage(); usage != nil {
+			lastUsage = usage
+		}
+		for _, choice := range response.Choices {
+			if choice.Delta.Content != "" && choice.Delta.Content != "[DONE]" {
+				summary.WriteString(choice.Delta.Content)
+			}
+		}
+		timer.Reset(idleTimeout)
+	}
+
+	summaryText := strings.TrimSpace(summary.String())
+	summaryText = fitSummaryTemplate(summaryText)
+	summaryBlock := "<conversation_summary>\n" + summaryText + "\n</conversation_summary>"
+
+	result := make([]common.Message, 0, 1+len(tail))
+	if len(msgs) > 0 && msgs[0].Role == "system" {
+		result = append(result, msgs[0])
+	}
+	result = append(result, common.Message{
+		Role:    "assistant",
+		Content: summaryBlock,
+	})
+	result = append(result, tail...)
+	return result, nil
 }
 
 func (s *Session) ReadSessions() ([]persistence.ChatSession, error) {
