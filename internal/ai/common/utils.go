@@ -11,8 +11,9 @@ import (
 )
 
 type ChatCompletionStream struct {
-	Body   io.ReadCloser
-	Reader *bufio.Reader
+	Body     io.ReadCloser
+	Reader   *bufio.Reader
+	OnFinish func(promptTokens, totalTokens int)
 }
 
 func (s *ChatCompletionStream) Close() {
@@ -141,21 +142,38 @@ func PruneAndFit(messages *[]Message) *[]Message {
 		return nil
 	}
 
+	latestToolCalls := make(map[string]struct{})
+	for i := len(*messages) - 1; i >= 0; i-- {
+		message := &(*messages)[i]
+		if message.Role != "assistant" || len(message.ToolCalls) == 0 {
+			continue
+		}
+		for _, call := range message.ToolCalls {
+			latestToolCalls[call.Id] = struct{}{}
+		}
+		break
+	}
+
 	for i := range *messages {
 		message := &(*messages)[i]
-		if message.Role == "tool" {
-			switch {
-			case strings.HasPrefix(message.Content, "<tool_results:web_search>"):
-				message.Content = tools.WrapToolResult(
-					fmt.Sprintf("web_search:tool_call_id=%s", message.ToolCallId),
-					strings.Join(tools.StubWebSearchResults(message.Content), "\n"),
-				)
-			case strings.HasPrefix(message.Content, "<tool_results:read_file>"):
-				message.Content = tools.WrapToolResult(
-					fmt.Sprintf("read_file:tool_call_id=%s", message.ToolCallId),
-					tools.StubReadFileResult(message.Content),
-				)
-			}
+		if message.Role != "tool" {
+			continue
+		}
+		if _, isLatest := latestToolCalls[message.ToolCallId]; isLatest {
+			continue
+		}
+
+		switch {
+		case strings.HasPrefix(message.Content, "<tool_results:web_search>"):
+			message.Content = tools.WrapToolResult(
+				fmt.Sprintf("web_search:tool_call_id=%s", message.ToolCallId),
+				strings.Join(tools.StubWebSearchResults(message.Content), "\n"),
+			)
+		case strings.HasPrefix(message.Content, "<tool_results:read_file>"):
+			message.Content = tools.WrapToolResult(
+				fmt.Sprintf("read_file:tool_call_id=%s", message.ToolCallId),
+				tools.StubReadFileResult(message.Content),
+			)
 		}
 	}
 

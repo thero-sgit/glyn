@@ -17,13 +17,16 @@ import (
 	"github.com/thero-sgit/glyn/internal/config"
 )
 
+const summaryModel = "openai/gpt-oss-20b"
+
 type StreamRequest struct {
-	Model           string           `json:"model"`
-	Messages        []common.Message `json:"messages"`
-	ReasoningFormat string           `json:"reasoning_format,omitempty"`
-	ReasoningEffort string           `json:"reasoning_effort,omitempty"`
-	Stream          bool             `json:"stream"`
-	Tools           []map[string]any `json:"tools,omitempty"`
+	Model               string           `json:"model"`
+	Messages            []common.Message `json:"messages"`
+	ReasoningFormat     string           `json:"reasoning_format,omitempty"`
+	ReasoningEffort     string           `json:"reasoning_effort,omitempty"`
+	Stream              bool             `json:"stream"`
+	Tools               []map[string]any `json:"tools,omitempty"`
+	MaxCompletionTokens *int             `json:"max_completion_tokens,omitempty"`
 }
 
 type groq struct {
@@ -33,10 +36,8 @@ type groq struct {
 	//
 	estimator         *Estimator
 	pacer             *Pacer
+	summaryPacer      *Pacer
 	max_output_length int
-
-	//
-	reservation *Reservation
 }
 
 func newGroq() *groq {
@@ -45,16 +46,21 @@ func newGroq() *groq {
 		apiKey:            config.Config.GroqApiKey,
 		estimator:         NewEstimator(),
 		pacer:             NewPacer(7000),
+		summaryPacer:      NewPacer(8000),
 		max_output_length: 2000,
 	}
 }
 
 func (q *groq) onStreamFinish(promptTokens, totalTokens int) {
-	if q.reservation != nil {
-		q.reservation.Commit(totalTokens)
-	}
 	q.pacer.Observe(q.pacer.GetRemaining())
 	q.estimator.Observe(promptTokens)
+}
+
+func (q *groq) pacerForModel(model string) *Pacer {
+	if model == summaryModel && model != config.Config.Model.Name {
+		return q.summaryPacer
+	}
+	return q.pacer
 }
 
 func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequest) (*common.ChatCompletionStream, error) {
@@ -63,9 +69,14 @@ func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamReq
 		return &common.ChatCompletionStream{}, err
 	}
 
+	pacer := g.pacerForModel(reqBody.Model)
 	for {
 		raw := RequestTokens(JsonTokens(reqBody.Tools), reqBody.Messages)
 		estimate := g.estimator.Adjust(raw)
+		reservedTokens := g.max_output_length
+		if reqBody.MaxCompletionTokens != nil && *reqBody.MaxCompletionTokens > 0 {
+			reservedTokens = *reqBody.MaxCompletionTokens
+		}
 
 		req, err := http.NewRequestWithContext(ctx, "POST", g.url+"/chat/completions", bytes.NewReader(jsonData))
 		if err != nil {
@@ -75,7 +86,7 @@ func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamReq
 		req.Header.Set("Authorization", "Bearer "+g.apiKey)
 		req.Header.Set("Content-Type", "application/json")
 
-		g.reservation, err = g.pacer.Acquire(ctx, estimate+g.max_output_length, func(d time.Duration) {
+		reservation, err := pacer.Acquire(ctx, estimate+reservedTokens, func(d time.Duration) {
 			// TO-DO update ui status
 		})
 		if err != nil {
@@ -84,23 +95,23 @@ func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamReq
 
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
-			g.reservation.Cancel()
+			reservation.Cancel()
 			return &common.ChatCompletionStream{}, err
 		}
 
 		if n, err := strconv.Atoi(resp.Header.Get("x-ratelimit-limit-tokens")); err == nil {
-			g.pacer.SetLimit(n)
+			pacer.SetLimit(n)
 		}
 
 		if n, err := strconv.Atoi(resp.Header.Get("x-ratelimit-remaining-tokens")); err == nil {
-			g.pacer.SetRemaining(n)
+			pacer.SetRemaining(n)
 		}
 
 		if resp.StatusCode == http.StatusTooManyRequests {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
-			g.reservation.Cancel()
-			g.pacer.Observe(0)
+			reservation.Cancel()
+			pacer.Observe(0)
 			if err := waitForRateLimitReset(ctx, resp.Header.Get("x-ratelimit-reset-tokens")); err != nil {
 				return &common.ChatCompletionStream{}, ErrReqTooLarge
 			}
@@ -110,13 +121,18 @@ func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamReq
 		if resp.StatusCode != http.StatusOK {
 			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			g.reservation.Cancel()
+			reservation.Cancel()
 			return &common.ChatCompletionStream{}, fmt.Errorf("API Error (%d): %s", resp.StatusCode, string(body))
 		}
 
 		return &common.ChatCompletionStream{
 			Body:   resp.Body,
 			Reader: bufio.NewReader(resp.Body),
+			OnFinish: func(promptTokens, totalTokens int) {
+				reservation.Commit(totalTokens)
+				pacer.Observe(pacer.GetRemaining())
+				g.estimator.Observe(promptTokens)
+			},
 		}, nil
 	}
 }

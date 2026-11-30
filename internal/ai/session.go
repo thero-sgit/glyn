@@ -73,7 +73,7 @@ func (s *Session) NameSession(message string, errChan chan error) {
 	s.setErrorChannel(errChan)
 
 	req := StreamRequest{
-		Model: "openai/gpt-oss-20b",
+		Model: summaryModel,
 		Messages: []common.Message{
 			{Role: "system", Content: "Generate a 3-5 word title for this prompt. Return ONLY the title. MUST BE 3 TO 5 WORDS!"},
 			{Role: "user", Content: message},
@@ -101,10 +101,24 @@ func (s *Session) NameSession(message string, errChan chan error) {
 			return
 		}
 		defer stream.Close()
+		finishStream := stream.OnFinish
+		if finishStream == nil {
+			finishStream = s.groq.onStreamFinish
+		}
+		var lastUsage *common.GroqUsage
+		finishReported := false
+		finish := func(promptTokens, totalTokens int) {
+			if finishReported {
+				return
+			}
+			finishReported = true
+			finishStream(promptTokens, totalTokens)
+		}
 
 		for {
 			select {
 			case <-requestCtx.Done():
+				finish(0, 0)
 				return
 			default:
 			}
@@ -112,6 +126,11 @@ func (s *Session) NameSession(message string, errChan chan error) {
 			response, err := stream.Recv()
 			if err != nil {
 				if errors.Is(err, io.EOF) {
+					if lastUsage != nil {
+						finish(lastUsage.PromptTokens, lastUsage.TotalTokens)
+					} else {
+						finish(0, 0)
+					}
 					c, err := s.sessionStore.StartNewSession(ctx, name)
 					if err != nil {
 						s.handleError(err, errChan)
@@ -121,10 +140,14 @@ func (s *Session) NameSession(message string, errChan chan error) {
 					s.startDBWorker(ctx, c.Id)
 					return
 				}
+				finish(0, 0)
 				s.handleError(err, errChan)
 				return
 			}
 
+			if usage := response.GetUsage(); usage != nil {
+				lastUsage = usage
+			}
 			if len(response.Choices) > 0 {
 				name += response.Choices[0].Delta.Content
 			}
@@ -234,6 +257,40 @@ func splitForSummarization(msgs []common.Message, retained int) (string, []commo
 	return previousSummary, ageOut, tail
 }
 
+func fitSummarizationMessages(base []common.Message, previousSummary, agedOut string, limit int) []common.Message {
+	const summaryOutputLimit = 400
+	inputLimit := limit - summaryOutputLimit
+	if inputLimit < 1 {
+		inputLimit = 1
+	}
+
+	build := func(previous, aged string) []common.Message {
+		messages := append([]common.Message{}, base...)
+		messages = append(messages, common.Message{
+			Role: "user",
+			Content: "Previous summary:\n" + previous +
+				"\n\nNewly aged-out turns:\n" + aged,
+		})
+		return messages
+	}
+
+	candidate := build(previousSummary, agedOut)
+	for RequestTokens(0, candidate) > inputLimit && len([]rune(agedOut)) > 0 {
+		runes := []rune(agedOut)
+		agedOut = string(runes[:len(runes)/2])
+		candidate = build(previousSummary, agedOut)
+	}
+	for RequestTokens(0, candidate) > inputLimit && len([]rune(previousSummary)) > 0 {
+		runes := []rune(previousSummary)
+		previousSummary = string(runes[:len(runes)/2])
+		candidate = build(previousSummary, agedOut)
+	}
+	if RequestTokens(0, candidate) > inputLimit {
+		candidate = build("", "")
+	}
+	return candidate
+}
+
 func extractConversationSummary(content string) (string, bool) {
 	const startTag = "<conversation_summary>"
 	const endTag = "</conversation_summary>"
@@ -325,16 +382,22 @@ func (s *Session) summarize(ctx context.Context, msgs []common.Message) ([]commo
 		Role:    "system",
 		Content: summaryModelPrompt,
 	}}
-	summaryMessages = append(summaryMessages, common.Message{
-		Role:    "user",
-		Content: "Previous summary:\n" + previousSummary + "\n\nNewly aged-out turns:\n" + serializeAgeOut(ageOut),
-	})
+	summaryMessages = fitSummarizationMessages(
+		summaryMessages,
+		previousSummary,
+		serializeAgeOut(ageOut),
+		s.groq.pacerForModel(summaryModel).Limit(),
+	)
+
+	const summaryOutputLimit = 400
+	maxCompletionTokens := summaryOutputLimit
 
 	req := StreamRequest{
-		Model:           "openai/gpt-oss-20b",
-		Messages:        summaryMessages,
-		ReasoningFormat: "parsed",
-		Stream:          true,
+		Model:               summaryModel,
+		Messages:            summaryMessages,
+		ReasoningFormat:     "parsed",
+		Stream:              true,
+		MaxCompletionTokens: &maxCompletionTokens,
 	}
 
 	stream, err := s.groq.CreateChatCompletionStream(summaryCtx, req)
@@ -342,6 +405,10 @@ func (s *Session) summarize(ctx context.Context, msgs []common.Message) ([]commo
 		return nil, fmt.Errorf("summarization completion failed: %w", err)
 	}
 	defer stream.Close()
+	finishStream := stream.OnFinish
+	if finishStream == nil {
+		finishStream = s.groq.onStreamFinish
+	}
 
 	const idleTimeout = 15 * time.Second
 	timer := time.AfterFunc(idleTimeout, func() {
@@ -359,15 +426,15 @@ func (s *Session) summarize(ctx context.Context, msgs []common.Message) ([]commo
 			if errors.Is(err, io.EOF) {
 				if !streamFinishReported {
 					if lastUsage != nil {
-						s.groq.onStreamFinish(lastUsage.PromptTokens, lastUsage.TotalTokens)
+						finishStream(lastUsage.PromptTokens, lastUsage.TotalTokens)
 					} else {
-						s.groq.onStreamFinish(0, 0)
+						finishStream(0, 0)
 					}
 				}
 				break
 			}
 			if !streamFinishReported {
-				s.groq.onStreamFinish(0, 0)
+				finishStream(0, 0)
 			}
 			return nil, err
 		}

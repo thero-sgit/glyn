@@ -99,6 +99,10 @@ func (a *Agent) streamTurn(
 		return common.Message{}, "", err
 	}
 	defer stream.Close()
+	finishStream := onStreamFinish
+	if stream.OnFinish != nil {
+		finishStream = stream.OnFinish
+	}
 	if err := sendChunk(ctx, c, common.Chunk{TurnStart: true}); err != nil {
 		return common.Message{}, "", err
 	}
@@ -117,7 +121,7 @@ func (a *Agent) streamTurn(
 		select {
 		case <-ctx.Done():
 			if !streamFinishReported {
-				onStreamFinish(0, 0)
+				finishStream(0, 0)
 				streamFinishReported = true
 			}
 			return common.Message{Role: "assistant", Content: text.String(), ToolCalls: calls}, finish, nil
@@ -129,16 +133,16 @@ func (a *Agent) streamTurn(
 			if errors.Is(err, io.EOF) {
 				if !streamFinishReported {
 					if lastUsage != nil {
-						onStreamFinish(lastUsage.PromptTokens, lastUsage.TotalTokens)
+						finishStream(lastUsage.PromptTokens, lastUsage.TotalTokens)
 					} else {
-						onStreamFinish(0, 0)
+						finishStream(0, 0)
 					}
 					streamFinishReported = true
 				}
 				break
 			}
 			if !streamFinishReported {
-				onStreamFinish(0, 0)
+				finishStream(0, 0)
 				streamFinishReported = true
 			}
 			return common.Message{}, "", err
@@ -168,9 +172,9 @@ func (a *Agent) streamTurn(
 		if content != "" {
 			if content == "[DONE]" {
 				if lastUsage != nil {
-					onStreamFinish(lastUsage.PromptTokens, lastUsage.TotalTokens)
+					finishStream(lastUsage.PromptTokens, lastUsage.TotalTokens)
 				} else {
-					onStreamFinish(0, 0)
+					finishStream(0, 0)
 				}
 				streamFinishReported = true
 				break
@@ -206,9 +210,9 @@ func (a *Agent) streamTurn(
 				}
 				if !streamFinishReported {
 					if lastUsage != nil {
-						onStreamFinish(lastUsage.PromptTokens, lastUsage.TotalTokens)
+						finishStream(lastUsage.PromptTokens, lastUsage.TotalTokens)
 					} else {
-						onStreamFinish(0, 0)
+						finishStream(0, 0)
 					}
 					streamFinishReported = true
 				}

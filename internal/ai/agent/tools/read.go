@@ -55,6 +55,7 @@ func (r ReadFile) Run(ctx context.Context, args json.RawMessage) (string, error)
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 	line, shown := 0, 0
+	lineLimitReached := false
 	for scanner.Scan() {
 		line++
 		if line < rArgs.Offset {
@@ -62,12 +63,8 @@ func (r ReadFile) Run(ctx context.Context, args json.RawMessage) (string, error)
 		}
 
 		if shown >= rArgs.Limit {
-			fmt.Fprintf(
-				&builder,
-				"... truncated, file continues past line %d. Use offset=%d to read more.\n", line-1, line,
-			)
-
-			break
+			lineLimitReached = true
+			continue
 		}
 
 		text := scanner.Text()
@@ -78,16 +75,27 @@ func (r ReadFile) Run(ctx context.Context, args json.RawMessage) (string, error)
 		shown++
 	}
 
+	if err := scanner.Err(); err != nil {
+		return WrapToolResult(r.Name(), builder.String()), err
+	}
+	if lineLimitReached {
+		fmt.Fprintf(
+			&builder,
+			"... truncated, file has %d lines total. Use offset=%d to read more.\n",
+			line, rArgs.Offset+shown,
+		)
+	}
+
 	s := builder.String()
 	cut := common.Truncate(s, 20_000)
 
 	return WrapToolResult(
 		r.Name(),
 		cut+fmt.Sprintf(
-			"\n\n[output truncated: showed %d of %d bytes. Narrow your search or read a smaller range.]",
-			len(cut), len(s),
+			"\n\n[output truncated: showed %d of %d bytes; file has %d lines total. Narrow your search or read a smaller range.]",
+			len(cut), len(s), line,
 		),
-	), scanner.Err()
+	), nil
 }
 
 func (r ReadFile) Schema() map[string]any {
