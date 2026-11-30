@@ -222,6 +222,14 @@ func (c *ChatScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case api.EventCmd:
 		switch msg.Event.(type) {
+		case common.Status:
+			if c.currentRun == nil {
+				return c, api.AwaitEvent(msg.Ctx, msg.C)
+			}
+			c.contentDirty = true
+			c.currentRun.Update(msg.Event)
+			return c, api.AwaitEvent(msg.Ctx, msg.C)
+
 		case common.ToolStart:
 			if c.currentRun == nil {
 				return c, api.AwaitEvent(msg.Ctx, msg.C)

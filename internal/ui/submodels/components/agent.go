@@ -203,6 +203,8 @@ func (a *Run) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case common.Event:
 		switch event := msg.(type) {
+		case common.Status:
+			a.status = event.Text
 		case common.ToolStart:
 			if a.toolEvents == nil {
 				a.toolEvents = make(map[string]*UIEvent)

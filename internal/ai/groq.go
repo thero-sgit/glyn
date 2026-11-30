@@ -63,7 +63,7 @@ func (q *groq) pacerForModel(model string) *Pacer {
 	return q.pacer
 }
 
-func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequest) (*common.ChatCompletionStream, error) {
+func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamRequest, onWait func(bool)) (*common.ChatCompletionStream, error) {
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
 		return &common.ChatCompletionStream{}, err
@@ -86,11 +86,18 @@ func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamReq
 		req.Header.Set("Authorization", "Bearer "+g.apiKey)
 		req.Header.Set("Content-Type", "application/json")
 
-		reservation, err := pacer.Acquire(ctx, estimate+reservedTokens, func(d time.Duration) {
-			// TO-DO update ui status
+		waitingForPacer := false
+		reservation, err := pacer.Acquire(ctx, estimate+reservedTokens, func(time.Duration) {
+			if onWait != nil && !waitingForPacer {
+				onWait(true)
+				waitingForPacer = true
+			}
 		})
 		if err != nil {
 			return &common.ChatCompletionStream{}, err
+		}
+		if waitingForPacer && onWait != nil {
+			onWait(false)
 		}
 
 		resp, err := http.DefaultClient.Do(req)
@@ -112,8 +119,14 @@ func (g *groq) CreateChatCompletionStream(ctx context.Context, reqBody StreamReq
 			resp.Body.Close()
 			reservation.Cancel()
 			pacer.Observe(0)
+			if onWait != nil {
+				onWait(true)
+			}
 			if err := waitForRateLimitReset(ctx, resp.Header.Get("x-ratelimit-reset-tokens")); err != nil {
 				return &common.ChatCompletionStream{}, ErrReqTooLarge
+			}
+			if onWait != nil {
+				onWait(false)
 			}
 			continue
 		}
@@ -154,7 +167,23 @@ func waitForRateLimitReset(ctx context.Context, reset string) error {
 	}
 }
 
-func (g *groq) handlePrompt(ctx context.Context, a *agent.Agent, messages []common.Message) (common.ChatCompletionStream, error) {
+func waitStatusCallback(ctx context.Context, eventsChan chan<- common.Event) func(bool) {
+	return func(waiting bool) {
+		if eventsChan == nil {
+			return
+		}
+		status := "Thinking"
+		if waiting {
+			status = "Reflecting"
+		}
+		select {
+		case eventsChan <- common.Status{Text: status}:
+		case <-ctx.Done():
+		}
+	}
+}
+
+func (g *groq) handlePrompt(ctx context.Context, a *agent.Agent, messages []common.Message, eventsChan chan<- common.Event) (common.ChatCompletionStream, error) {
 	raw := RequestTokens(JsonTokens(a.ToolSchemas()), messages)
 	estimate := g.estimator.Adjust(raw) + g.max_output_length
 	projected := g.pacer.Used() + estimate
@@ -172,7 +201,7 @@ func (g *groq) handlePrompt(ctx context.Context, a *agent.Agent, messages []comm
 		Tools:           a.ToolSchemas(),
 	}
 
-	stream, err := g.CreateChatCompletionStream(ctx, req)
+	stream, err := g.CreateChatCompletionStream(ctx, req, waitStatusCallback(ctx, eventsChan))
 	if err != nil {
 		return common.ChatCompletionStream{}, fmt.Errorf("groq completion failed: %w", err)
 	}

@@ -149,12 +149,14 @@ func toolLabel(name string) string {
 
 func toolDetail(value string) string {
 	var args struct {
-		Path  string `json:"path"`
-		Query string `json:"query"`
+		Path   string `json:"path"`
+		Query  string `json:"query"`
+		Offset int    `json:"offset"`
+		Limit  int    `json:"limit"`
 	}
 	if json.Unmarshal([]byte(value), &args) == nil {
 		if args.Path != "" {
-			return "(" + args.Path + ")"
+			return fmt.Sprintf("(%s, lines %d to %d)", args.Path, args.Offset, args.Limit)
 		}
 		if args.Query != "" {
 			return "(" + args.Query + ")"

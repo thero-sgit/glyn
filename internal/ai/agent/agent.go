@@ -36,7 +36,7 @@ func NewAgent(role string, maxTurns int) Agent {
 
 func (a *Agent) Run(
 	ctx context.Context,
-	streamFunc func(ctx context.Context, a *Agent, messages []common.Message) (common.ChatCompletionStream, error),
+	streamFunc func(ctx context.Context, a *Agent, messages []common.Message, eventsChan chan<- common.Event) (common.ChatCompletionStream, error),
 	onStreamFinish func(p, c int),
 	history []common.Message,
 	messageTs string,
@@ -51,7 +51,7 @@ func (a *Agent) Run(
 			return history, err
 		}
 
-		msg, finish, err := a.streamTurn(ctx, streamFunc, onStreamFinish, history, c, wtdc, messageTs)
+		msg, finish, err := a.streamTurn(ctx, streamFunc, onStreamFinish, history, c, wtdc, messageTs, eventsChan)
 		now := time.Now().Format(co.TsFormat)
 		if err != nil {
 			return history, err
@@ -86,15 +86,16 @@ func (a *Agent) Run(
 
 func (a *Agent) streamTurn(
 	ctx context.Context,
-	streamFunc func(ctx context.Context, a *Agent, messages []common.Message) (common.ChatCompletionStream, error),
+	streamFunc func(ctx context.Context, a *Agent, messages []common.Message, eventsChan chan<- common.Event) (common.ChatCompletionStream, error),
 	onStreamFinish func(p, c int),
 	history []common.Message,
 	c chan common.Chunk,
 	wtdc chan<- common.MessageWrapper,
 	messageTs string,
+	eventsChan chan<- common.Event,
 ) (common.Message, string, error) {
 
-	stream, err := streamFunc(ctx, a, history)
+	stream, err := streamFunc(ctx, a, history, eventsChan)
 	if err != nil {
 		return common.Message{}, "", err
 	}

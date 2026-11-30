@@ -130,6 +130,10 @@ type TurnDone struct{}
 
 func (TurnDone) Pretty() string { return "" }
 
+type Status struct{ Text string }
+
+func (s Status) Pretty() string { return s.Text }
+
 type Chunk struct {
 	Data      string
 	EOS       bool

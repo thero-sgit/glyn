@@ -95,7 +95,7 @@ func (s *Session) NameSession(message string, errChan chan error) {
 		timer := time.AfterFunc(idleTimeout, cancel)
 		defer timer.Stop()
 
-		stream, err := s.groq.CreateChatCompletionStream(requestCtx, req)
+		stream, err := s.groq.CreateChatCompletionStream(requestCtx, req, nil)
 		if err != nil {
 			s.handleError(err, errChan)
 			return
@@ -184,7 +184,7 @@ func (s *Session) NewPrompt(message string, c chan common.Chunk, errChan chan er
 		estimate := s.groq.estimator.Adjust(raw) + s.groq.max_output_length
 		projected := s.groq.pacer.Used() + estimate
 		if HowSum(projected, s.groq.pacer.Limit()) == Hard && len(s.History) > 0 {
-			summary, err := s.summarize(requestCtx, s.History)
+			summary, err := s.summarize(requestCtx, s.History, eventsChan)
 			if err != nil {
 				s.handleError(err, errChan)
 				return
@@ -367,7 +367,7 @@ func fitSummaryTemplate(content string) string {
 	return summary
 }
 
-func (s *Session) summarize(ctx context.Context, msgs []common.Message) ([]common.Message, error) {
+func (s *Session) summarize(ctx context.Context, msgs []common.Message, eventsChan chan<- common.Event) ([]common.Message, error) {
 	if len(msgs) == 0 {
 		return msgs, nil
 	}
@@ -400,7 +400,7 @@ func (s *Session) summarize(ctx context.Context, msgs []common.Message) ([]commo
 		MaxCompletionTokens: &maxCompletionTokens,
 	}
 
-	stream, err := s.groq.CreateChatCompletionStream(summaryCtx, req)
+	stream, err := s.groq.CreateChatCompletionStream(summaryCtx, req, waitStatusCallback(summaryCtx, eventsChan))
 	if err != nil {
 		return nil, fmt.Errorf("summarization completion failed: %w", err)
 	}
