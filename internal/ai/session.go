@@ -195,7 +195,7 @@ func (s *Session) NewPrompt(message string, c chan common.Chunk, errChan chan er
 			})
 		}
 
-		h, err := s.agent.Run(requestCtx, s.groq.handlePrompt, s.groq.onStreamFinish, h, now, c, eventsChan, s.msgToDiscChan)
+		h, err := s.agent.Run(requestCtx, h, now, c, eventsChan, s.msgToDiscChan)
 		if err != nil {
 			s.handleError(err, errChan)
 			return
@@ -621,12 +621,10 @@ func (s *Session) RetrieveModels(c chan []GroqModelInfo, errChan chan error) {
 }
 
 func NewSession() *Session {
-	a := agent.NewAgent("Main", 25)
 	msgDC := make(chan common.MessageWrapper, 2)
 
 	s := Session{
 		groq:          newGroq(),
-		agent:         &a,
 		msgToDiscChan: msgDC,
 		dbWorkerStop:  make(chan struct{}),
 		dbWorkerDone:  make(chan error, 1),
@@ -639,5 +637,12 @@ func NewSession() *Session {
 	}
 
 	s.sessionStore = store
+
+	a := agent.NewAgent("Main", 25, agent.AgentRunFuncPackage{
+		StreamFunc: s.groq.handlePrompt,
+		OnStreamFinish: s.groq.onStreamFinish,
+	})
+	s.agent = &a
+
 	return &s
 }

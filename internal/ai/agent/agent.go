@@ -15,13 +15,20 @@ import (
 	co "github.com/thero-sgit/glyn/internal/common"
 )
 
+type AgentRunFuncPackage struct {
+	StreamFunc func(ctx context.Context, a *Agent, messages []common.Message, eventsChan chan<- common.Event) (common.ChatCompletionStream, error)
+	OnStreamFinish func(p, c int)
+}
+
 type Agent struct {
 	role     string
 	maxTurns int
 	Tools    map[string]tools.Tool
+	//
+	funcPackage AgentRunFuncPackage
 }
 
-func NewAgent(role string, maxTurns int) Agent {
+func NewAgent(role string, maxTurns int, funcPackage AgentRunFuncPackage) Agent {
 	tools := map[string]tools.Tool{
 		"read_file":  tools.ReadFileTool(),
 		"web_search": tools.WebSearchTool(),
@@ -31,13 +38,12 @@ func NewAgent(role string, maxTurns int) Agent {
 		role:     role,
 		maxTurns: maxTurns,
 		Tools:    tools,
+		funcPackage: funcPackage,
 	}
 }
 
 func (a *Agent) Run(
 	ctx context.Context,
-	streamFunc func(ctx context.Context, a *Agent, messages []common.Message, eventsChan chan<- common.Event) (common.ChatCompletionStream, error),
-	onStreamFinish func(p, c int),
 	history []common.Message,
 	messageTs string,
 	c chan common.Chunk,
@@ -51,7 +57,7 @@ func (a *Agent) Run(
 			return history, err
 		}
 
-		msg, finish, err := a.streamTurn(ctx, streamFunc, onStreamFinish, history, c, wtdc, messageTs, eventsChan)
+		msg, finish, err := a.streamTurn(ctx, history, c, wtdc, messageTs, eventsChan)
 		now := time.Now().Format(co.TsFormat)
 		if err != nil {
 			return history, err
@@ -86,8 +92,6 @@ func (a *Agent) Run(
 
 func (a *Agent) streamTurn(
 	ctx context.Context,
-	streamFunc func(ctx context.Context, a *Agent, messages []common.Message, eventsChan chan<- common.Event) (common.ChatCompletionStream, error),
-	onStreamFinish func(p, c int),
 	history []common.Message,
 	c chan common.Chunk,
 	wtdc chan<- common.MessageWrapper,
@@ -95,12 +99,12 @@ func (a *Agent) streamTurn(
 	eventsChan chan<- common.Event,
 ) (common.Message, string, error) {
 
-	stream, err := streamFunc(ctx, a, history, eventsChan)
+	stream, err := a.funcPackage.StreamFunc(ctx, a, history, eventsChan)
 	if err != nil {
 		return common.Message{}, "", err
 	}
 	defer stream.Close()
-	finishStream := onStreamFinish
+	finishStream := a.funcPackage.OnStreamFinish
 	if stream.OnFinish != nil {
 		finishStream = stream.OnFinish
 	}
