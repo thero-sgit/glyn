@@ -16,7 +16,7 @@ import (
 )
 
 type AgentRunFuncPackage struct {
-	StreamFunc func(ctx context.Context, a *Agent, messages []common.Message, eventsChan chan<- common.Event) (common.ChatCompletionStream, error)
+	StreamFunc     func(ctx context.Context, a *Agent, messages []common.Message, eventsChan chan<- common.Event) (common.ChatCompletionStream, error)
 	OnStreamFinish func(p, c int)
 }
 
@@ -32,12 +32,13 @@ func NewAgent(role string, maxTurns int, funcPackage AgentRunFuncPackage) Agent 
 	tools := map[string]tools.Tool{
 		"read_file":  tools.ReadFileTool(),
 		"web_search": tools.WebSearchTool(),
+		"tree":       tools.TreeTool(),
 	}
 
 	return Agent{
-		role:     role,
-		maxTurns: maxTurns,
-		Tools:    tools,
+		role:        role,
+		maxTurns:    maxTurns,
+		Tools:       tools,
 		funcPackage: funcPackage,
 	}
 }

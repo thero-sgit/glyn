@@ -13,12 +13,12 @@ import (
 )
 
 type ReadFile struct {
-	Root string
+	root string
 }
 
 func ReadFileTool() ReadFile {
 	return ReadFile{
-		Root: config.Config.WorkingDir,
+		root: config.Config.WorkingDir,
 	}
 }
 
@@ -31,7 +31,7 @@ func (r ReadFile) Run(ctx context.Context, args json.RawMessage) (string, error)
 	//
 	path := strings.TrimSpace(rArgs.Path)
 	path = strings.TrimPrefix(path, "@")
-	abs, err := common.SafePath(r.Root, path)
+	abs, err := common.SafePath(r.root, path)
 	if err != nil {
 		return "", err
 	}
