@@ -71,7 +71,7 @@ func (r ReadFile) Run(ctx context.Context, args json.RawMessage) (string, error)
 		if len(text) > 500 {
 			text = text[:500] + "..."
 		}
-		fmt.Fprintf(&builder, "%6d\t%s\n", line, text)
+		fmt.Fprintf(&builder, "%6d  %s\n", line, text)
 		shown++
 	}
 

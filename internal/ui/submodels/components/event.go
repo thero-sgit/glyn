@@ -142,6 +142,10 @@ func toolLabel(name string) string {
 		return "Read"
 	case "web_search":
 		return "Search"
+	case "tree":
+		return "File Tree"
+	case "find":
+		return "Find"
 	default:
 		return strings.ReplaceAll(name, "_", " ")
 	}
@@ -151,11 +155,19 @@ func toolDetail(value string) string {
 	var args struct {
 		Path   string `json:"path"`
 		Query  string `json:"query"`
+		Re     string `json:"re"`
 		Offset int    `json:"offset"`
 		Limit  int    `json:"limit"`
 		Depth  int    `json:"depth"`
 	}
 	if json.Unmarshal([]byte(value), &args) == nil {
+		if args.Re != "" {
+			detail := "(" + args.Re
+			if args.Path != "" {
+				detail += ", in " + args.Path
+			}
+			return detail + ")"
+		}
 		if args.Path != "" {
 			if args.Offset > 0 || args.Limit > 0 {
 				return fmt.Sprintf("(%s, lines %d to %d)", args.Path, args.Offset, args.Limit)
@@ -189,8 +201,11 @@ func eventName(event common.Event) string {
 
 func toolResultView(toolName, result string) string {
 	result = trimToolResultWrapper(result)
+	if toolName == "read_file" {
+		return library.SubtleStyle.MarginLeft(6).Render(formatReadResultLines(result, 320))
+	}
 	if toolName != "web_search" {
-		return library.SubtleStyle.MarginLeft(6).Render("⎿ " + truncateDetail(result, 320))
+		return library.SubtleStyle.MarginLeft(6).Render(formatToolResultLines(result, 320))
 	}
 	var response struct {
 		WebPages struct {
@@ -205,7 +220,7 @@ func toolResultView(toolName, result string) string {
 		} `json:"webPages"`
 	}
 	if err := json.Unmarshal([]byte(result), &response); err != nil || len(response.WebPages.Values) == 0 {
-		return library.SubtleStyle.MarginLeft(6).Render("⎿ " + truncateDetail(result, 320))
+		return library.SubtleStyle.MarginLeft(6).Render(formatToolResultLines(result, 320))
 	}
 
 	var entries []string
@@ -240,11 +255,46 @@ func trimToolResultWrapper(result string) string {
 	result = strings.TrimSpace(result)
 	openEnd := strings.Index(result, ">\n")
 	if strings.HasPrefix(result, "<tool_results:") && openEnd > 0 {
-		result = strings.TrimSpace(result[openEnd+2:])
+		result = result[openEnd+2:]
+		result = strings.TrimPrefix(result, "\n")
+		const suffix = "<tool_results>"
+		result = strings.TrimSuffix(result, suffix)
+		result = strings.TrimSuffix(result, "\n")
+		return result
 	}
-	const suffix = "<tool_results>"
-	result = strings.TrimSpace(strings.TrimSuffix(result, suffix))
+	result = strings.TrimSpace(result)
 	return result
+}
+
+func formatToolResultLines(result string, limit int) string {
+	result = truncateDetail(result, limit)
+	lines := strings.Split(result, "\n")
+	if len(lines) == 0 {
+		return "⎿ "
+	}
+
+	lines[0] = "⎿ " + lines[0]
+	for i := 1; i < len(lines); i++ {
+		lines[i] = "  " + lines[i]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func formatReadResultLines(result string, limit int) string {
+	runes := []rune(strings.TrimSuffix(result, "\n"))
+	if len(runes) > limit {
+		runes = []rune(string(runes[:limit]))
+	}
+	result = string(runes)
+	lines := strings.Split(strings.TrimSuffix(result, "\n"), "\n")
+	for i, line := range lines {
+		if i == 0 {
+			lines[i] = "⎿" + strings.TrimRight(line, " ")
+			continue
+		}
+		lines[i] = " " + strings.TrimRight(line, " ")
+	}
+	return strings.Join(lines, "\n")
 }
 
 func firstNonEmpty(values ...string) string {

@@ -33,6 +33,7 @@ func NewAgent(role string, maxTurns int, funcPackage AgentRunFuncPackage) Agent 
 		"read_file":  tools.ReadFileTool(),
 		"web_search": tools.WebSearchTool(),
 		"tree":       tools.TreeTool(),
+		"find":       tools.FindTool(),
 	}
 
 	return Agent{

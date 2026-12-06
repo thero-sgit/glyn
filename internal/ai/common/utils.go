@@ -198,6 +198,11 @@ func PruneAndFit(messages *[]Message) *[]Message {
 				fmt.Sprintf("tree:tool_call_id=%s", message.ToolCallId),
 				tools.StubTreeResult(message.Content, args),
 			)
+		case strings.HasPrefix(message.Content, "<tool_results:find>"):
+			message.Content = tools.WrapToolResult(
+				fmt.Sprintf("find:tool_call_id=%s", message.ToolCallId),
+				tools.StubFindResult(message.Content, args),
+			)
 		}
 	}
 
