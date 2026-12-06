@@ -286,13 +286,15 @@ func (a *Run) View() string {
 	}
 
 	status := a.status
-	if a.Working {
-		status = a.spinner.View() + " " + status
-	} else if status == "Complete" {
+	if status == "Complete" && !a.Working {
 		status = lipgloss.NewStyle().Foreground(lipgloss.Color("#02e696")).Render("✓") + " " + status
 	}
 
-	header := fmt.Sprintf("%s %s", library.BwLabelStyle.Render(" glyn $ "), library.SubtleStyle.Render(status))
+	headerStatus := ""
+	if status == "Complete" {
+		headerStatus = " " + status
+	}
+	header := fmt.Sprintf("%s%s", library.BwLabelStyle.Render(" glyn $ "), library.SubtleStyle.Render(headerStatus))
 	sections := []string{header}
 
 	stepCount := 0
@@ -343,6 +345,9 @@ func (a *Run) View() string {
 				sections = append(sections, library.SubtleStyle.Render("Markdown rendering failed; showing plain text: "+block.renderError))
 			}
 		}
+	}
+	if a.Working {
+		sections = append(sections, "\n" + "  "+a.spinner.View()+" "+library.SubtleStyle.Render(a.status))
 	}
 	if a.failureError != "" {
 		sections = append(sections, library.SubtleStyle.Render(a.failureError))

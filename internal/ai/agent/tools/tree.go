@@ -74,14 +74,6 @@ func (t Tree) Run(ctx context.Context, args json.RawMessage) (string, error) {
 		depth = 5
 	}
 
-	maxLines := t.max_lines
-	if maxLines <= 0 {
-		maxLines = 100
-	}
-	if maxLines > 100 {
-		maxLines = 100
-	}
-
 	path := strings.TrimSpace(treeArgs.Path)
 	path = strings.TrimPrefix(path, "@")
 	abs, err := common.SafePath(t.root, path)
@@ -105,17 +97,17 @@ func (t Tree) Run(ctx context.Context, args json.RawMessage) (string, error) {
 
 	var lines []string
 	if path != "" {
-		appendTreeDirectory(&lines, root, 0, depth, maxLines)
+		appendTreeDirectory(&lines, root, 0, depth, t.max_lines)
 	} else {
-		appendTreeDirectoryContents(&lines, root, 0, depth, maxLines)
+		appendTreeDirectoryContents(&lines, root, 0, depth, t.max_lines)
 	}
 
-	if state.truncated && len(lines) < maxLines {
+	if state.truncated && len(lines) < t.max_lines {
 		lines = append(lines, "... output limited: reached 500 walked files")
 	}
 
-	for len(lines) > maxLines {
-		lines = lines[:maxLines]
+	for len(lines) > t.max_lines {
+		lines = lines[:t.max_lines]
 	}
 
 	return WrapToolResult(t.Name(), strings.Join(lines, "\n")), nil

@@ -149,7 +149,10 @@ func (s *Session) NameSession(message string, errChan chan error) {
 				lastUsage = usage
 			}
 			if len(response.Choices) > 0 {
-				name += response.Choices[0].Delta.Content
+				chunk := response.Choices[0].Delta.Content
+				if chunk != "[DONE]" {
+					name += chunk
+				}
 			}
 
 			timer.Reset(idleTimeout)

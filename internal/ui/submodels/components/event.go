@@ -153,13 +153,24 @@ func toolDetail(value string) string {
 		Query  string `json:"query"`
 		Offset int    `json:"offset"`
 		Limit  int    `json:"limit"`
+		Depth  int    `json:"depth"`
 	}
 	if json.Unmarshal([]byte(value), &args) == nil {
 		if args.Path != "" {
-			return fmt.Sprintf("(%s, lines %d to %d)", args.Path, args.Offset, args.Limit)
+			if args.Offset > 0 || args.Limit > 0 {
+				return fmt.Sprintf("(%s, lines %d to %d)", args.Path, args.Offset, args.Limit)
+			}
+			detail := "(" + args.Path
+			if args.Depth > 0 {
+				detail += fmt.Sprintf(", depth %d", args.Depth)
+			}
+			return detail + ")"
 		}
 		if args.Query != "" {
 			return "(" + args.Query + ")"
+		}
+		if args.Depth > 0 {
+			return fmt.Sprintf("(depth %d)", args.Depth)
 		}
 	}
 	return truncateDetail(value, 120)
@@ -177,13 +188,10 @@ func eventName(event common.Event) string {
 }
 
 func toolResultView(toolName, result string) string {
+	result = trimToolResultWrapper(result)
 	if toolName != "web_search" {
 		return library.SubtleStyle.MarginLeft(6).Render("⎿ " + truncateDetail(result, 320))
 	}
-
-	const resultPrefix = "<search_results>"
-	const resultSuffix = "<search_results>"
-	payload := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(result), resultPrefix), resultSuffix))
 	var response struct {
 		WebPages struct {
 			Values []struct {
@@ -196,7 +204,7 @@ func toolResultView(toolName, result string) string {
 			} `json:"value"`
 		} `json:"webPages"`
 	}
-	if err := json.Unmarshal([]byte(payload), &response); err != nil || len(response.WebPages.Values) == 0 {
+	if err := json.Unmarshal([]byte(result), &response); err != nil || len(response.WebPages.Values) == 0 {
 		return library.SubtleStyle.MarginLeft(6).Render("⎿ " + truncateDetail(result, 320))
 	}
 
@@ -226,6 +234,17 @@ func toolResultView(toolName, result string) string {
 	}
 
 	return lipgloss.NewStyle().MarginLeft(6).Render(lipgloss.JoinVertical(lipgloss.Left, entries...))
+}
+
+func trimToolResultWrapper(result string) string {
+	result = strings.TrimSpace(result)
+	openEnd := strings.Index(result, ">\n")
+	if strings.HasPrefix(result, "<tool_results:") && openEnd > 0 {
+		result = strings.TrimSpace(result[openEnd+2:])
+	}
+	const suffix = "<tool_results>"
+	result = strings.TrimSpace(strings.TrimSuffix(result, suffix))
+	return result
 }
 
 func firstNonEmpty(values ...string) string {
