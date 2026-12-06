@@ -140,10 +140,14 @@ type readArgs struct {
 	Limit  int    `json:"limit"`
 }
 
-func StubReadFileResult(result string) string {
+func StubReadFileResult(result string, args ...string) string {
 	result, ok := TrimWrap("<tool_results:read_file>", result)
 	if !ok {
 		return "stub_generation_failed..."
 	}
-	return common.Truncate(result, 25) + "\n\t... truncated."
+	stub := common.Truncate(result, 25) + "\n\t... stubbed."
+	if path := stubStringArg(args, "path"); path != "" {
+		return fmt.Sprintf("[read_file: path=%s]\n%s", path, stub)
+	}
+	return stub
 }

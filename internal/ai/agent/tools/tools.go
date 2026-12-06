@@ -34,3 +34,29 @@ func TrimWrap(prefix, s string) (string, bool) {
 	result = strings.TrimSuffix(result, "\n")
 	return result, true
 }
+
+func stubStringArg(args []string, key string) string {
+	if len(args) == 0 {
+		return ""
+	}
+
+	var values map[string]any
+	if err := json.Unmarshal([]byte(args[0]), &values); err == nil {
+		if value, ok := values[key].(string); ok {
+			if key == "path" && strings.TrimSpace(value) == "" {
+				return "."
+			}
+			return value
+		}
+	}
+
+	if len(args) == 1 && strings.TrimSpace(args[0]) != "" {
+		if key == "path" || key == "query" {
+			return strings.TrimSpace(args[0])
+		}
+	}
+	if key == "path" && len(args) == 1 {
+		return "."
+	}
+	return ""
+}

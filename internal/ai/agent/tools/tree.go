@@ -271,3 +271,15 @@ type treeArgs struct {
 	Path  string `json:"path"`
 	Depth int    `json:"depth"`
 }
+
+func StubTreeResult(result string, args ...string) string {
+	result, ok := TrimWrap("<tool_results:tree>", result)
+	if !ok {
+		return "stub_generation_failed..."
+	}
+	stub := common.Truncate(result, 25) + "\n\t... stubbed."
+	if path := stubStringArg(args, "path"); path != "" {
+		return fmt.Sprintf("[tree: path=%s]\n%s", path, stub)
+	}
+	return stub
+}

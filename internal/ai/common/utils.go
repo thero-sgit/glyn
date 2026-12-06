@@ -147,6 +147,7 @@ func PruneAndFit(messages *[]Message) *[]Message {
 	}
 
 	latestToolCalls := make(map[string]struct{})
+	toolCallsByID := make(map[string]ToolCall)
 	for i := len(*messages) - 1; i >= 0; i-- {
 		message := &(*messages)[i]
 		if message.Role != "assistant" || len(message.ToolCalls) == 0 {
@@ -157,6 +158,15 @@ func PruneAndFit(messages *[]Message) *[]Message {
 		}
 		break
 	}
+	for i := range *messages {
+		message := &(*messages)[i]
+		if message.Role != "assistant" {
+			continue
+		}
+		for _, call := range message.ToolCalls {
+			toolCallsByID[call.Id] = call
+		}
+	}
 
 	for i := range *messages {
 		message := &(*messages)[i]
@@ -166,17 +176,27 @@ func PruneAndFit(messages *[]Message) *[]Message {
 		if _, isLatest := latestToolCalls[message.ToolCallId]; isLatest {
 			continue
 		}
+		call, hasCall := toolCallsByID[message.ToolCallId]
+		args := ""
+		if hasCall {
+			args = call.Function.Arguments
+		}
 
 		switch {
 		case strings.HasPrefix(message.Content, "<tool_results:web_search>"):
 			message.Content = tools.WrapToolResult(
 				fmt.Sprintf("web_search:tool_call_id=%s", message.ToolCallId),
-				strings.Join(tools.StubWebSearchResults(message.Content), "\n"),
+				strings.Join(tools.StubWebSearchResults(message.Content, args), "\n"),
 			)
 		case strings.HasPrefix(message.Content, "<tool_results:read_file>"):
 			message.Content = tools.WrapToolResult(
 				fmt.Sprintf("read_file:tool_call_id=%s", message.ToolCallId),
-				tools.StubReadFileResult(message.Content),
+				tools.StubReadFileResult(message.Content, args),
+			)
+		case strings.HasPrefix(message.Content, "<tool_results:tree>"):
+			message.Content = tools.WrapToolResult(
+				fmt.Sprintf("tree:tool_call_id=%s", message.ToolCallId),
+				tools.StubTreeResult(message.Content, args),
 			)
 		}
 	}
