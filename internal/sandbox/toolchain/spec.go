@@ -9,7 +9,7 @@ type Spec struct {
 	RootFromBin func(realBin string) string
 	Locate		func(ctx context.Context, bin string) (string, error)
 	Mounts		func(root string) []string
-	Event		func(root, cache string) []string
+	Env			func(root, cache string) []string
 }
 
 type Resolved struct {
