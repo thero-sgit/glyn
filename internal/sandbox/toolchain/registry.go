@@ -5,7 +5,7 @@ import "path/filepath"
 var Registry = map[string]Spec{
 	"rust": {
 		Name:  		 "rust",
-		Probe:		 "rust",
+		Probe:		 "cargo",
 		BinDirs: 	 []string{"bin"},
 		RootFromBin: twoUp,
 		//
