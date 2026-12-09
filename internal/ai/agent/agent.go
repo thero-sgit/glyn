@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	jailit "jailit"
 	"strings"
 	"sync"
 	"time"
@@ -28,18 +29,27 @@ type Agent struct {
 	funcPackage AgentRunFuncPackage
 }
 
-func NewAgent(role string, maxTurns int, funcPackage AgentRunFuncPackage) Agent {
-	tools := map[string]tools.Tool{
+func NewAgent(ctx context.Context, role string, maxTurns int, funcPackage AgentRunFuncPackage, sandbox_policy *jailit.Policy) Agent {
+	t := map[string]tools.Tool{
 		"read_file":  tools.ReadFileTool(),
 		"web_search": tools.WebSearchTool(),
 		"tree":       tools.TreeTool(),
 		"find":       tools.FindTool(),
 	}
 
+	sb, err := jailit.New()
+	if err == nil {
+		ctx, cancel := context.WithTimeout(ctx, 2 * time.Second)
+		defer cancel()
+		if err := sb.Check(ctx); err == nil {
+			t["shell"] = tools.NewShellTool(sb, sandbox_policy)
+		}
+	}
+
 	return Agent{
 		role:        role,
 		maxTurns:    maxTurns,
-		Tools:       tools,
+		Tools:       t,
 		funcPackage: funcPackage,
 	}
 }

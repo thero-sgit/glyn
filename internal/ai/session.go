@@ -14,7 +14,9 @@ import (
 	"github.com/thero-sgit/glyn/internal/ai/agent"
 	"github.com/thero-sgit/glyn/internal/ai/common"
 	co "github.com/thero-sgit/glyn/internal/common"
+	"github.com/thero-sgit/glyn/internal/config"
 	"github.com/thero-sgit/glyn/internal/persistence"
+	"github.com/thero-sgit/glyn/internal/sandbox"
 )
 
 type Session struct {
@@ -641,10 +643,9 @@ func NewSession() *Session {
 
 	s.sessionStore = store
 
-	a := agent.NewAgent("Main", 25, agent.AgentRunFuncPackage{
-		StreamFunc: s.groq.handlePrompt,
-		OnStreamFinish: s.groq.onStreamFinish,
-	})
+
+	sandbox_policy, _, err := sandbox.DefaultPolicy(config.Config.WorkingDir)
+	a := agent.NewAgent(s.Ctx, "Main", 25, agent.AgentRunFuncPackage{ StreamFunc: s.groq.handlePrompt,	OnStreamFinish: s.groq.onStreamFinish }, &sandbox_policy)
 	s.agent = &a
 
 	return &s

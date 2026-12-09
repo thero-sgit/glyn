@@ -90,7 +90,7 @@ func DefaultPolicy(workspace string) (j.Policy, []toolchain.Resolved, error) {
 		},
 		AllowNet: false,
 		Timeout: 2 * time.Minute,
-		MaxOutput: 64 * 1024,
+		MaxOutput: 16 * 1024,
 	}
 
 	found := toolchain.DetectAll(cache, toolchain.DefaultSystemPrefixes())

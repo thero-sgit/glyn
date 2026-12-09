@@ -113,6 +113,34 @@ func (t Tree) Run(ctx context.Context, args json.RawMessage) (string, error) {
 	return WrapToolResult(t.Name(), strings.Join(lines, "\n")), nil
 }
 
+func (t Tree) Schema() map[string]any {
+	return map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        "tree",
+			"description": "Show the project file structure",
+
+			"parameters": map[string]any{
+				"type": "object",
+
+				"properties": map[string]any{
+					"path": map[string]any{
+						"type":        "string",
+						"description": "Directory reletive to the project root. Default: root.",
+					},
+
+					"depth": map[string]any{
+						"type":        "integer",
+						"description": "Levels to expand, 1-5. Default 2.",
+					},
+				},
+			},
+		},
+	}
+}
+
+func (t Tree) Name() string { return "tree" }
+
 type treeWalkState struct {
 	walkedFiles int
 	truncated   bool
@@ -238,34 +266,6 @@ func plural(count int, singular, pluralForm string) string {
 	}
 	return pluralForm
 }
-
-func (t Tree) Schema() map[string]any {
-	return map[string]any{
-		"type": "function",
-		"function": map[string]any{
-			"name":        "tree",
-			"description": "Show the project file structure",
-
-			"parameters": map[string]any{
-				"type": "object",
-
-				"properties": map[string]any{
-					"path": map[string]any{
-						"type":        "string",
-						"description": "Directory reletive to the project root. Default: root.",
-					},
-
-					"depth": map[string]any{
-						"type":        "integer",
-						"description": "Levels to expand, 1-5. Default 2.",
-					},
-				},
-			},
-		},
-	}
-}
-
-func (t Tree) Name() string { return "tree" }
 
 type treeArgs struct {
 	Path  string `json:"path"`
