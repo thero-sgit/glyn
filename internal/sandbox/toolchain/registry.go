@@ -24,6 +24,6 @@ var Registry = map[string]Spec{
 			}
 		},
 	},
-	//
+	
 }
 
