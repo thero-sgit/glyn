@@ -25,9 +25,10 @@ func persistantSandboxCacheDir() (string, error) {
 	}
 	cache := filepath.Join(usrCache, "glyn-sandbox")
 	for _, d := range []string{
-		"home", 
-		"tmp", 
-		"cargo",
+		"home", "tmp",
+		"cargo", // rust
+		"npm", // node
+		"pycache", "pip", // python
 	} {
 		if err := os.MkdirAll(filepath.Join(cache, d), 0o755); err != nil {
 			return "", fmt.Errorf("create cache dir %s: %w", d, err)

@@ -1,8 +1,11 @@
 package toolchain
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -70,4 +73,74 @@ func locateRoot(s Spec, bin, real string) string {
 	}
 
 	return ""
+}
+
+type askOpts struct {
+	Env     []string      // nil = inherit the host environment
+	Dir     string        // working directory, "" = current
+	Timeout time.Duration // 0 = 5s
+	MaxOut  int           // bytes kept per stream, 0 = 64 KB
+}
+
+
+type capped struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := c.max - c.buf.Len(); room > 0 {
+		c.buf.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}
+
+
+func ask(ctx context.Context, o askOpts, bin string, args ...string) (string, error) {
+	if o.Timeout == 0 {
+		o.Timeout = 5 * time.Second
+	}
+	if o.MaxOut == 0 {
+		o.MaxOut = 64 << 10
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = o.Dir
+	if o.Env != nil {
+		cmd.Env = o.Env
+	}
+	cmd.WaitDelay = time.Second
+
+	stdout, stderr := &capped{max: o.MaxOut}, &capped{max: 2048}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", fmt.Errorf("%s: timed out after %s", bin, o.Timeout)
+		}
+		if msg := strings.TrimSpace(stderr.buf.String()); msg != "" {
+			return "", fmt.Errorf("%s: %w: %s", bin, err, msg)
+		}
+		return "", fmt.Errorf("%s: %w", bin, err)
+	}
+
+	out := strings.TrimSpace(stdout.buf.String())
+	if out == "" {
+		return "", fmt.Errorf("%s: empty output", bin)
+	}
+	return out, nil
+}
+
+
+func askPath(ctx context.Context, o askOpts, bin string, args ...string) (string, error) {
+	out, err := ask(ctx, o, bin, args...)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(out) {
+		return "", fmt.Errorf("%s: expected an absolute path, got %q", bin, out)
+	}
+	return out, nil
 }

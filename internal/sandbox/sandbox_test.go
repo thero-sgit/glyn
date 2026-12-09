@@ -64,3 +64,33 @@ func TestDefaultRustInstalled(t *testing.T) {
 		)
 	}
 }
+
+func TestDefaultNodeInstalled(t *testing.T) {
+	sb, pol := setup(t), getDefaultPolicy(t)
+	res := run(t, sb, pol, "node -v")
+	stdout := strings.TrimSpace(string(res.Stdout))
+	if res.ExitCode != 0 || !strings.HasPrefix(stdout, "v2") {
+		t.Fatalf(
+			"node -v: got exit code %d, stdout %q, stderr %q; want exit code 0 and stdout starting with %q",
+			res.ExitCode,
+			stdout,
+			string(res.Stderr),
+			"v2",
+		)
+	}
+}
+
+func TestDefaultPythonInstalled(t *testing.T) {
+	sb, pol := setup(t), getDefaultPolicy(t)
+	res := run(t, sb, pol, "python3 --version")
+	stdout := strings.TrimSpace(string(res.Stdout))
+	if res.ExitCode != 0 || !strings.HasPrefix(stdout, "Python 3") {
+		t.Fatalf(
+			"node -v: got exit code %d, stdout %q, stderr %q; want exit code 0 and stdout starting with %q",
+			res.ExitCode,
+			stdout,
+			string(res.Stderr),
+			"Python 3",
+		)
+	}
+}
