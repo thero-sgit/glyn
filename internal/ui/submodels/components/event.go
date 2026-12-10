@@ -146,6 +146,8 @@ func toolLabel(name string) string {
 		return "File Tree"
 	case "find":
 		return "Find"
+	case "shell":
+		return "Shell"
 	default:
 		return strings.ReplaceAll(name, "_", " ")
 	}
@@ -153,20 +155,29 @@ func toolLabel(name string) string {
 
 func toolDetail(value string) string {
 	var args struct {
-		Path   string `json:"path"`
-		Query  string `json:"query"`
-		Re     string `json:"re"`
-		Offset int    `json:"offset"`
-		Limit  int    `json:"limit"`
-		Depth  int    `json:"depth"`
+		Path     string `json:"path"`
+		Query    string `json:"query"`
+		Re       string `json:"re"`
+		Expected string `json:"expected"`
+		Context  *int   `json:"context"`
+		Offset   int    `json:"offset"`
+		Limit    int    `json:"limit"`
+		Depth    int    `json:"depth"`
+		Cmd      string `json:"cmd"`
 	}
 	if json.Unmarshal([]byte(value), &args) == nil {
 		if args.Re != "" {
-			detail := "(" + args.Re
+			details := []string{truncateDetail(args.Re, 80)}
 			if args.Path != "" {
-				detail += ", in " + args.Path
+				details = append(details, "in "+args.Path)
 			}
-			return detail + ")"
+			if args.Expected != "" && args.Expected != "lines" {
+				details = append(details, args.Expected)
+				if args.Expected == "context" && args.Context != nil {
+					details = append(details, fmt.Sprintf("%d context lines", *args.Context))
+				}
+			}
+			return "(" + strings.Join(details, ", ") + ")"
 		}
 		if args.Path != "" {
 			if args.Offset > 0 || args.Limit > 0 {
@@ -183,6 +194,10 @@ func toolDetail(value string) string {
 		}
 		if args.Depth > 0 {
 			return fmt.Sprintf("(depth %d)", args.Depth)
+		}
+		if args.Cmd != "" {
+			cmd := strings.Join(strings.Fields(args.Cmd), " ")
+			return "(" + truncateDetail(cmd, 120) + ")"
 		}
 	}
 	return truncateDetail(value, 120)
