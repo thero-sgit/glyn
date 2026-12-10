@@ -153,6 +153,19 @@ func (a *Run) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 
+	case tea.KeyMsg:
+		var cmds []tea.Cmd
+		for _, block := range a.blocks {
+			if block.kind != toolBlock || block.tool.Done {
+				continue
+			}
+			_, cmd := block.tool.Update(msg)
+			if cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+		return a, tea.Batch(cmds...)
+
 	case api.TickMsg50:
 		var cmd tea.Cmd
 		a.spinner, cmd = a.spinner.Update(spinner.TickMsg{})
@@ -227,6 +240,11 @@ func (a *Run) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.activeBlock = &agentResponseBlock{kind: toolBlock, tool: uiEvent}
 			a.blocks = append(a.blocks, a.activeBlock)
 			a.status = "Using tools"
+		case common.ToolApproval:
+			if uiEvent, ok := a.toolEvents[event.ID]; ok {
+				uiEvent.Update(event)
+				a.status = "Awaiting approval"
+			}
 		case common.ToolDone:
 			if uiEvent, ok := a.toolEvents[event.ID]; ok {
 				uiEvent.Update(event)
@@ -347,7 +365,7 @@ func (a *Run) View() string {
 		}
 	}
 	if a.Working {
-		sections = append(sections, "\n" + "  "+a.spinner.View()+" "+library.SubtleStyle.Render(a.status))
+		sections = append(sections, "\n"+"  "+a.spinner.View()+" "+library.SubtleStyle.Render(a.status))
 	}
 	if a.failureError != "" {
 		sections = append(sections, library.SubtleStyle.Render(a.failureError))
@@ -360,6 +378,15 @@ func (a *Run) View() string {
 
 func (a *Run) HasActiveTools() bool {
 	return len(a.toolEvents) > 0
+}
+
+func (a *Run) HasPendingApproval() bool {
+	for _, event := range a.toolEvents {
+		if _, ok := event.e.(common.ToolApproval); ok && !event.approvalResolved {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Run) SetWidth(width int) {

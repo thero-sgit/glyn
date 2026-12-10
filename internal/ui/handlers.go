@@ -164,6 +164,21 @@ func (m *Model) handleContinueSession(msg api.ContinueSessionMsg) (tea.Model, te
 
 // KEYS
 func (m *Model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if chat, ok := m.chatScreen.(*submodels.ChatScreen); ok &&
+		chat.HasPendingApproval() &&
+		m.focused == &m.chatScreen &&
+		!m.textarea.Focused() &&
+		!m.slashCmdCon.Focused &&
+		!m.fileSelector.Focused {
+		switch msg.String() {
+		case "y", "n", "left", "right", "enter":
+			focused := *m.focused
+			updated, cmd := focused.Update(msg)
+			*m.focused = updated
+			return m, cmd
+		}
+	}
+
 	switch msg.String() {
 	case "ctrl+c":
 		return m, tea.Quit

@@ -126,6 +126,17 @@ func (t ToolDone) Pretty() string {
 	return fmt.Sprintf("%s", t.Name)
 }
 
+type ToolApproval struct {
+	ID       string
+	Name     string
+	Args     string
+	Response chan bool
+}
+
+func (t ToolApproval) Pretty() string {
+	return fmt.Sprintf("%s %s", t.Name, t.Args)
+}
+
 type TurnDone struct{}
 
 func (TurnDone) Pretty() string { return "" }

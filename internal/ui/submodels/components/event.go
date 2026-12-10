@@ -15,9 +15,12 @@ import (
 )
 
 type UIEvent struct {
-	HistoryIdx int
-	Done       bool
-	showResult bool
+	HistoryIdx        int
+	Done              bool
+	showResult        bool
+	approvalResolved  bool
+	approvalApproved  bool
+	approvalSelection int
 	//
 	spinner    spinner.Model
 	e          common.Event
@@ -43,6 +46,19 @@ func (u *UIEvent) Init() tea.Cmd {
 	return nil
 }
 
+func (u *UIEvent) resolveApproval(approval common.ToolApproval, approved bool) {
+	if u.approvalResolved {
+		return
+	}
+	u.approvalResolved = true
+	u.approvalApproved = approved
+	u.viewDirty = true
+	select {
+	case approval.Response <- approved:
+	default:
+	}
+}
+
 func (u *UIEvent) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	u.viewDirty = true
 	switch msg := msg.(type) {
@@ -51,6 +67,30 @@ func (u *UIEvent) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if result, ok := u.e.(common.ToolDone); ok && result.Result != "" &&
 				zone.Get(u.resultZone()).InBounds(msg) {
 				u.showResult = !u.showResult
+			}
+			if approval, ok := u.e.(common.ToolApproval); ok && !u.approvalResolved {
+				if zone.Get(u.approveZone()).InBounds(msg) {
+					u.approvalSelection = 0
+					u.resolveApproval(approval, true)
+				}
+				if zone.Get(u.denyZone()).InBounds(msg) {
+					u.approvalSelection = 1
+					u.resolveApproval(approval, false)
+				}
+			}
+		}
+
+	case tea.KeyMsg:
+		if approval, ok := u.e.(common.ToolApproval); ok && !u.approvalResolved {
+			switch msg.String() {
+			case "left", "right":
+				u.approvalSelection = 1 - u.approvalSelection
+			case "y":
+				u.resolveApproval(approval, true)
+			case "n", "esc":
+				u.resolveApproval(approval, false)
+			case "enter":
+				u.resolveApproval(approval, u.approvalSelection == 0)
 			}
 		}
 
@@ -62,8 +102,18 @@ func (u *UIEvent) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case common.Event:
 		switch e := msg.(type) {
+		case common.ToolApproval:
+			if start, ok := u.e.(common.ToolStart); ok && start.ID == e.ID {
+				u.e = e
+				u.args = e.Args
+				u.viewDirty = true
+			}
 		case common.ToolDone:
 			if start, ok := u.e.(common.ToolStart); ok && start.ID == e.ID {
+				u.e = e
+				u.Done = true
+			}
+			if approval, ok := u.e.(common.ToolApproval); ok && approval.ID == e.ID {
 				u.e = e
 				u.Done = true
 			}
@@ -85,6 +135,9 @@ func (u *UIEvent) View() string {
 	case common.ToolStart:
 		name = toolLabel(event.Name)
 		detail = toolDetail(u.args)
+	case common.ToolApproval:
+		name = toolLabel(event.Name)
+		detail = toolDetail(u.args)
 	case common.ToolDone:
 		name = toolLabel(event.Name)
 		detail = toolDetail(u.args)
@@ -100,6 +153,34 @@ func (u *UIEvent) View() string {
 	line := fmt.Sprintf("  %s %s", status, name)
 	if detail != "" {
 		line += " " + library.SubtleStyle.Render(detail)
+	}
+	if _, ok := u.e.(common.ToolApproval); ok {
+		if u.approvalResolved {
+			statusText := "Denied"
+			if u.approvalApproved {
+				statusText = "Approved"
+			}
+			line = lipgloss.JoinVertical(lipgloss.Left, line, library.SubtleStyle.MarginLeft(4).Render(statusText))
+		} else {
+			approveStyle := library.SubtleStyle
+			denyStyle := library.SubtleStyle
+			if u.approvalSelection == 0 {
+				approveStyle = library.HighlighedStyle
+			} else {
+				denyStyle = library.HighlighedStyle
+			}
+			approve := zone.Mark(u.approveZone(), approveStyle.Render("[Approve]"))
+			deny := zone.Mark(u.denyZone(), denyStyle.Render("[Deny]"))
+			line = lipgloss.JoinVertical(lipgloss.Left, line,
+				lipgloss.JoinHorizontal(lipgloss.Left,
+					library.SubtleStyle.MarginLeft(4).Render("Allow this command? "),
+					approve,
+					" ",
+					deny,
+					library.SubtleStyle.Render("  (y/n)"),
+				),
+			)
+		}
 	}
 	if result, ok := u.e.(common.ToolDone); ok && result.Result != "" {
 		toggle := "› Result"
@@ -122,6 +203,9 @@ func toolStartArgs(event common.Event) string {
 	if start, ok := event.(common.ToolStart); ok {
 		return start.Args
 	}
+	if approval, ok := event.(common.ToolApproval); ok {
+		return approval.Args
+	}
 	return ""
 }
 
@@ -130,10 +214,28 @@ func (u *UIEvent) resultZone() string {
 	switch event := u.e.(type) {
 	case common.ToolStart:
 		id = event.ID
+	case common.ToolApproval:
+		id = event.ID
 	case common.ToolDone:
 		id = event.ID
 	}
 	return fmt.Sprintf("%d-tool-result-%s", u.HistoryIdx, id)
+}
+
+func (u *UIEvent) approveZone() string {
+	id := ""
+	if approval, ok := u.e.(common.ToolApproval); ok {
+		id = approval.ID
+	}
+	return fmt.Sprintf("%d-tool-approve-%s", u.HistoryIdx, id)
+}
+
+func (u *UIEvent) denyZone() string {
+	id := ""
+	if approval, ok := u.e.(common.ToolApproval); ok {
+		id = approval.ID
+	}
+	return fmt.Sprintf("%d-tool-deny-%s", u.HistoryIdx, id)
 }
 
 func toolLabel(name string) string {
@@ -206,6 +308,8 @@ func toolDetail(value string) string {
 func eventName(event common.Event) string {
 	switch event := event.(type) {
 	case common.ToolStart:
+		return event.Name
+	case common.ToolApproval:
 		return event.Name
 	case common.ToolDone:
 		return event.Name

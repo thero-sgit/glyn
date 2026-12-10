@@ -114,6 +114,12 @@ func (c *ChatScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		switch msg.String() {
+		case "y", "n", "left", "right", "enter":
+			if run := c.currentRun; run != nil && run.HasPendingApproval() {
+				_, cmd := run.Update(msg)
+				c.contentDirty = true
+				return c, cmd
+			}
 		case "up", "pgup":
 			if c.pageStart > 0 {
 				c.pageStart--
@@ -250,6 +256,22 @@ func (c *ChatScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return c, tea.Batch(cmds...)
 
+		case common.ToolApproval:
+			if c.currentRun == nil {
+				return c, api.AwaitEvent(msg.Ctx, msg.C)
+			}
+			if c.currentPrompt != nil && !c.currentPrompt.IsSent {
+				c.currentPrompt.Update(api.SentCmd{})
+			}
+			c.contentDirty = true
+			c.currentRun.Update(msg.Event)
+			cmds := []tea.Cmd{api.AwaitEvent(msg.Ctx, msg.C)}
+			if !c.eventTicking {
+				c.eventTicking = true
+				cmds = append(cmds, api.DoTick60())
+			}
+			return c, tea.Batch(cmds...)
+
 		case common.ToolDone:
 			if c.currentRun != nil {
 				c.contentDirty = true
@@ -260,6 +282,10 @@ func (c *ChatScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	return c, nil
+}
+
+func (c *ChatScreen) HasPendingApproval() bool {
+	return c.currentRun != nil && c.currentRun.HasPendingApproval()
 }
 
 func (c *ChatScreen) View() string {

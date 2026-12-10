@@ -39,7 +39,7 @@ func NewAgent(ctx context.Context, role string, maxTurns int, funcPackage AgentR
 
 	sb, err := jailit.New()
 	if err == nil {
-		ctx, cancel := context.WithTimeout(ctx, 2 * time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		if err := sb.Check(ctx); err == nil {
 			t["shell"] = tools.NewShellTool(sb, sandbox_policy)
@@ -279,11 +279,36 @@ func (a *Agent) executeTools(ctx context.Context, calls []common.ToolCall, event
 			case !json.Valid([]byte(call.Function.Arguments)):
 				result = "error: arguments were not valid JSON, please retry"
 			default:
-				r, err := tool.Run(ctx, json.RawMessage(call.Function.Arguments))
-				if err != nil {
-					result = "error: " + err.Error()
+				approved := true
+				if call.Function.Name == "shell" {
+					response := make(chan bool, 1)
+					select {
+					case eventsChan <- common.ToolApproval{
+						ID:       call.Id,
+						Name:     call.Function.Name,
+						Args:     call.Function.Arguments,
+						Response: response,
+					}:
+					case <-ctx.Done():
+						return
+					}
+
+					select {
+					case approved = <-response:
+					case <-ctx.Done():
+						return
+					}
+				}
+
+				if !approved {
+					result = tools.WrapToolResult("shell", "error: shell command denied by user")
 				} else {
-					result = r
+					r, err := tool.Run(ctx, json.RawMessage(call.Function.Arguments))
+					if err != nil {
+						result = "error: " + err.Error()
+					} else {
+						result = r
+					}
 				}
 			}
 
