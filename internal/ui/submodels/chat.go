@@ -114,7 +114,7 @@ func (c *ChatScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		switch msg.String() {
-		case "y", "n", "left", "right", "enter":
+		case "y", "n", "a", "left", "right", "enter":
 			if run := c.currentRun; run != nil && run.HasPendingApproval() {
 				_, cmd := run.Update(msg)
 				c.contentDirty = true

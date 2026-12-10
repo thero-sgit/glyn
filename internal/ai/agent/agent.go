@@ -9,6 +9,7 @@ import (
 	jailit "jailit"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/thero-sgit/glyn/internal/ai/agent/tools"
@@ -22,11 +23,20 @@ type AgentRunFuncPackage struct {
 }
 
 type Agent struct {
-	role     string
-	maxTurns int
-	Tools    map[string]tools.Tool
+	role            string
+	maxTurns        int
+	Tools           map[string]tools.Tool
+	approveAllShell atomic.Bool
 	//
 	funcPackage AgentRunFuncPackage
+}
+
+func (a *Agent) ApproveAllShellForSession() {
+	a.approveAllShell.Store(true)
+}
+
+func (a *Agent) ResetSessionApprovals() {
+	a.approveAllShell.Store(false)
 }
 
 func NewAgent(ctx context.Context, role string, maxTurns int, funcPackage AgentRunFuncPackage, sandbox_policy *jailit.Policy) Agent {
@@ -280,8 +290,8 @@ func (a *Agent) executeTools(ctx context.Context, calls []common.ToolCall, event
 				result = "error: arguments were not valid JSON, please retry"
 			default:
 				approved := true
-				if call.Function.Name == "shell" {
-					response := make(chan bool, 1)
+				if call.Function.Name == "shell" && !a.approveAllShell.Load() {
+					response := make(chan common.ToolApprovalDecision, 1)
 					select {
 					case eventsChan <- common.ToolApproval{
 						ID:       call.Id,
@@ -294,7 +304,11 @@ func (a *Agent) executeTools(ctx context.Context, calls []common.ToolCall, event
 					}
 
 					select {
-					case approved = <-response:
+					case decision := <-response:
+						approved = decision != common.ToolApprovalDeny
+						if decision == common.ToolApprovalApproveAll {
+							a.ApproveAllShellForSession()
+						}
 					case <-ctx.Done():
 						return
 					}

@@ -126,11 +126,19 @@ func (t ToolDone) Pretty() string {
 	return fmt.Sprintf("%s", t.Name)
 }
 
+type ToolApprovalDecision uint8
+
+const (
+	ToolApprovalDeny ToolApprovalDecision = iota
+	ToolApprovalApprove
+	ToolApprovalApproveAll
+)
+
 type ToolApproval struct {
 	ID       string
 	Name     string
 	Args     string
-	Response chan bool
+	Response chan ToolApprovalDecision
 }
 
 func (t ToolApproval) Pretty() string {

@@ -46,15 +46,15 @@ func (u *UIEvent) Init() tea.Cmd {
 	return nil
 }
 
-func (u *UIEvent) resolveApproval(approval common.ToolApproval, approved bool) {
+func (u *UIEvent) resolveApproval(approval common.ToolApproval, decision common.ToolApprovalDecision) {
 	if u.approvalResolved {
 		return
 	}
 	u.approvalResolved = true
-	u.approvalApproved = approved
+	u.approvalApproved = decision != common.ToolApprovalDeny
 	u.viewDirty = true
 	select {
-	case approval.Response <- approved:
+	case approval.Response <- decision:
 	default:
 	}
 }
@@ -71,11 +71,15 @@ func (u *UIEvent) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if approval, ok := u.e.(common.ToolApproval); ok && !u.approvalResolved {
 				if zone.Get(u.approveZone()).InBounds(msg) {
 					u.approvalSelection = 0
-					u.resolveApproval(approval, true)
+					u.resolveApproval(approval, common.ToolApprovalApprove)
 				}
 				if zone.Get(u.denyZone()).InBounds(msg) {
 					u.approvalSelection = 1
-					u.resolveApproval(approval, false)
+					u.resolveApproval(approval, common.ToolApprovalDeny)
+				}
+				if zone.Get(u.approveAllZone()).InBounds(msg) {
+					u.approvalSelection = 2
+					u.resolveApproval(approval, common.ToolApprovalApproveAll)
 				}
 			}
 		}
@@ -83,14 +87,28 @@ func (u *UIEvent) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		if approval, ok := u.e.(common.ToolApproval); ok && !u.approvalResolved {
 			switch msg.String() {
-			case "left", "right":
-				u.approvalSelection = 1 - u.approvalSelection
+			case "left":
+				u.approvalSelection = (u.approvalSelection + 2) % 3
+			case "right":
+				u.approvalSelection = (u.approvalSelection + 1) % 3
 			case "y":
-				u.resolveApproval(approval, true)
+				u.approvalSelection = 0
+				u.resolveApproval(approval, common.ToolApprovalApprove)
 			case "n", "esc":
-				u.resolveApproval(approval, false)
+				u.approvalSelection = 1
+				u.resolveApproval(approval, common.ToolApprovalDeny)
+			case "a":
+				u.approvalSelection = 2
+				u.resolveApproval(approval, common.ToolApprovalApproveAll)
 			case "enter":
-				u.resolveApproval(approval, u.approvalSelection == 0)
+				decision := common.ToolApprovalApprove
+				switch u.approvalSelection {
+				case 1:
+					decision = common.ToolApprovalDeny
+				case 2:
+					decision = common.ToolApprovalApproveAll
+				}
+				u.resolveApproval(approval, decision)
 			}
 		}
 
@@ -164,20 +182,27 @@ func (u *UIEvent) View() string {
 		} else {
 			approveStyle := library.SubtleStyle
 			denyStyle := library.SubtleStyle
-			if u.approvalSelection == 0 {
+			approveAllStyle := library.SubtleStyle
+			switch u.approvalSelection {
+			case 0:
 				approveStyle = library.HighlighedStyle
-			} else {
+			case 1:
 				denyStyle = library.HighlighedStyle
+			default:
+				approveAllStyle = library.HighlighedStyle
 			}
 			approve := zone.Mark(u.approveZone(), approveStyle.Render("[Approve]"))
 			deny := zone.Mark(u.denyZone(), denyStyle.Render("[Deny]"))
+			approveAll := zone.Mark(u.approveAllZone(), approveAllStyle.Render("[Approve all for this session]"))
 			line = lipgloss.JoinVertical(lipgloss.Left, line,
 				lipgloss.JoinHorizontal(lipgloss.Left,
 					library.SubtleStyle.MarginLeft(4).Render("Allow this command? "),
 					approve,
 					" ",
 					deny,
-					library.SubtleStyle.Render("  (y/n)"),
+					" ",
+					approveAll,
+					library.SubtleStyle.Render("  (←/→, enter; y/n/a)"),
 				),
 			)
 		}
@@ -236,6 +261,14 @@ func (u *UIEvent) denyZone() string {
 		id = approval.ID
 	}
 	return fmt.Sprintf("%d-tool-deny-%s", u.HistoryIdx, id)
+}
+
+func (u *UIEvent) approveAllZone() string {
+	id := ""
+	if approval, ok := u.e.(common.ToolApproval); ok {
+		id = approval.ID
+	}
+	return fmt.Sprintf("%d-tool-approve-all-%s", u.HistoryIdx, id)
 }
 
 func toolLabel(name string) string {

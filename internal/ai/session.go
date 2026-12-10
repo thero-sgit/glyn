@@ -498,6 +498,7 @@ func (s *Session) ContinueSession(sessionId string) ([]common.MessageWrapper, er
 		return nil, errors.Join(err, stopErr)
 	}
 
+	s.agent.ResetSessionApprovals()
 	go s.unwrapMessages(h)
 	s.activeSessionID = sessionId
 	s.startDBWorker(s.Ctx, sessionId)
@@ -643,9 +644,8 @@ func NewSession() *Session {
 
 	s.sessionStore = store
 
-
 	sandbox_policy, _, err := sandbox.DefaultPolicy(config.Config.WorkingDir)
-	a := agent.NewAgent(s.Ctx, "Main", 25, agent.AgentRunFuncPackage{ StreamFunc: s.groq.handlePrompt,	OnStreamFinish: s.groq.onStreamFinish }, &sandbox_policy)
+	a := agent.NewAgent(s.Ctx, "Main", 25, agent.AgentRunFuncPackage{StreamFunc: s.groq.handlePrompt, OnStreamFinish: s.groq.onStreamFinish}, &sandbox_policy)
 	s.agent = &a
 
 	return &s

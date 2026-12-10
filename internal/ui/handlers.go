@@ -171,7 +171,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		!m.slashCmdCon.Focused &&
 		!m.fileSelector.Focused {
 		switch msg.String() {
-		case "y", "n", "left", "right", "enter":
+		case "y", "n", "a", "left", "right", "enter":
 			focused := *m.focused
 			updated, cmd := focused.Update(msg)
 			*m.focused = updated
